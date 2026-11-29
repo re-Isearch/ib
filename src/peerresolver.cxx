@@ -21,7 +21,7 @@ static std::string PeerNormalized(const STRING& value)
 static bool PeerPatternMatches(const std::string& name, const STRING& token)
 {
   std::string pattern = PeerNormalized(token);
-  if (pattern.empty()) return false;
+  if (pattern.empty() || pattern == "<none>") return false;
   if (pattern.back() == '*')
     {
       pattern.pop_back();
