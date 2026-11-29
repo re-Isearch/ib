@@ -1116,6 +1116,14 @@ install(
     RUNTIME DESTINATION "${IB_INSTALL_BINDIR}"
 )
 
+# ResolveConfigPath() searches lib/ib/conf for installed policy recipes.
+install(
+    FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/conf/peer-cirrus-wikipedia.ini"
+        "${CMAKE_CURRENT_SOURCE_DIR}/conf/peer-uspat-greenbook.ini"
+    DESTINATION "${IB_INSTALL_LIBDIR}/conf"
+)
+
 if(IB_CREATE_USER_PLUGIN_DIR)
     if(DEFINED ENV{HOME} AND NOT "$ENV{HOME}" STREQUAL "")
         file(MAKE_DIRECTORY "$ENV{HOME}/.ib/lib/plugins")
