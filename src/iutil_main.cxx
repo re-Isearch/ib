@@ -11,6 +11,13 @@ Description:   Command-line utility for Isearch databases
 #include <string.h>
 #include <iostream>
 #include <iomanip>
+#include <string>
+#include <sys/stat.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#else
+#include <process.h>
+#endif
 #include "common.hxx"
 #include "vidb.hxx"
 #include "record.hxx"
@@ -24,6 +31,102 @@ Description:   Command-line utility for Isearch databases
 
 
 #include "io.hxx"
+
+// Templates are recipes, not live dependencies. Applying one materializes the
+// effective registry into <database>.ini; normal indexing continues unchanged.
+static STRING FindManagedProfile(const STRING& requested)
+{
+  STRING name(requested);
+  if (requested == "cirrus-wikipedia")
+    name = "peer-cirrus-wikipedia.ini";
+  else if (requested == "patents")
+    name = "peer-uspat-greenbook.ini";
+
+  if (FileExists(name)) return name;
+  STRING path = ResolveConfigPath(name);
+  if (FileExists(path)) return path;
+  path = STRING("conf/") + name;
+  if (FileExists(path)) return path;
+  path = STRING("../conf/") + name; // Running Iutil from a CMake build dir
+  if (FileExists(path)) return path;
+  return NulString;
+}
+
+static int ApplyManagedProfile(const STRING& ini, const STRING& requested, bool defaults)
+{
+  const STRING source = FindManagedProfile(requested);
+  if (source.IsEmpty())
+    {
+      message_log(LOG_ERROR, "Template '%s' not found (try an explicit path)", requested.c_str());
+      return 1;
+    }
+  if (!FileExists(ini))
+    {
+      message_log(LOG_ERROR, "Database configuration '%s' does not exist", ini.c_str());
+      return 1;
+    }
+
+  REGISTRY merged("Iutil");
+  // The registry uses last definition wins; order controls precedence.
+  if (defaults && !merged.ProfileAddFromFile(source))
+    {
+      message_log(LOG_ERROR, "Template '%s' is empty or invalid", source.c_str());
+      return 1;
+    }
+  if (!merged.ProfileAddFromFile(ini))
+    {
+      message_log(LOG_ERROR, "Cannot read database configuration '%s'", ini.c_str());
+      return 1;
+    }
+  if (!defaults && !merged.ProfileAddFromFile(source))
+    {
+      message_log(LOG_ERROR, "Template '%s' is empty or invalid", source.c_str());
+      return 1;
+    }
+
+  // Stage a full replacement before touching the original; the registry
+  // intentionally expands includes and always serializes INI.
+  std::string temp = std::string(ini.c_str()) + ".iutil.XXXXXX";
+  FILE *fp = NULL;
+#ifndef _WIN32
+  int fd = mkstemp(&temp[0]);
+  if (fd >= 0)
+    {
+      struct stat original;
+      if (stat(ini.c_str(), &original) == 0)
+        fchmod(fd, original.st_mode & 0777);
+      fp = fdopen(fd, "wb");
+      if (!fp) close(fd);
+    }
+#else
+  temp = std::string(ini.c_str()) + ".iutil.tmp";
+  fp = fopen(temp.c_str(), "wb");
+#endif
+  if (!fp)
+    {
+      message_log(LOG_ERRNO, "Cannot stage configuration update for '%s'", ini.c_str());
+      return 1;
+    }
+
+  merged.Write(fp);
+  const bool wrote = ferror(fp) == 0 && fflush(fp) == 0 && fclose(fp) == 0;
+  if (!wrote)
+    {
+      remove(temp.c_str());
+      message_log(LOG_ERROR, "Failed writing temporary configuration for '%s'", ini.c_str());
+      return 1;
+    }
+  // Do not alter DateLastModified: this changes configuration, not index data.
+  if (rename(temp.c_str(), ini.c_str()) != 0)
+    {
+      message_log(LOG_ERRNO, "Cannot replace configuration '%s'", ini.c_str());
+      remove(temp.c_str());
+      return 1;
+    }
+  cout << "Applied " << source << " to " << ini
+       << (defaults ? " (defaults)" : " (overrides)") << endl;
+  return 0;
+}
 
 extern "C" {
   int _Iutil_main(int argc, char **argv);
@@ -101,6 +204,10 @@ int _Iutil_main(int argc, char **argv)
       << " -title (X)     // Set database title to (X)." << endl
       << " -copyright (X) // Set database copyright statement." << endl
       << " -comments (X)  // Set database comments statement." << endl
+      << " -inject (X)    // Apply INI/XML template (override existing settings)." << endl
+      << " -inject-default (X) // Apply INI/XML template as defaults." << endl
+      << " -list-templates // List bundled policy template names." << endl
+      << " -show-peer     // Show the effective PEER field eligibility." << endl
       << " -o (X)         // Document type specific option." << endl << endl
       << "Example:  "<< argv[0] << " -d POETRY -del key1 key2 key3" << endl 
       << "          "<< argv[0] << " -d LITERATURE -import POETRY" << endl << endl;
@@ -146,6 +253,10 @@ int _Iutil_main(int argc, char **argv)
   INT             dirsMv = 0;
   bool            viewFieldsExtended = false;
   STRING          ScanField;
+  STRING          InjectTemplate;
+  bool            InjectDefaults = false;
+  bool            ListTemplates = false;
+  bool            ShowPeer = false;
 
   INT             Optimize = 0;
   INT             Collapse = 0;
@@ -202,6 +313,21 @@ int _Iutil_main(int argc, char **argv)
 	ScanField = argv[x];
 	Scan = 1;
 	LastUsed = x;
+      } else if (Flag.Equals("-inject") || Flag.Equals("-inject-default")) {
+        InjectDefaults = Flag.Equals("-inject-default");
+        if (++x >= argc)
+          {
+            message_log(LOG_ERROR, "Missing INI/XML template after %s", Flag.c_str());
+            return 1;
+          }
+        InjectTemplate = argv[x];
+        LastUsed = x;
+      } else if (Flag.Equals("-list-templates")) {
+        ListTemplates = true;
+        LastUsed = x;
+      } else if (Flag.Equals("-show-peer")) {
+        ShowPeer = true;
+        LastUsed = x;
       } else if (Flag.Equals("-d")) {
 	if (++x >= argc) {
 	  message_log (LOG_FATAL, "Option error: No database name specified after %s", Flag.c_str());
@@ -497,6 +623,18 @@ int _Iutil_main(int argc, char **argv)
 
 
   message_log (LOG_INFO, "Iutil %s (%s)", __IB_Version, __HostPlatform);
+  if (ListTemplates)
+    {
+      cout << "cirrus-wikipedia  - Cirrus Wikipedia NDJSON (CIRRUSNDJSON)" << endl;
+      cout << "patents           - US patent Green Book (USPAT)" << endl;
+      cout << "An explicit INI/XML file path is also accepted." << endl;
+      return 0;
+    }
+  if (!InjectTemplate.IsEmpty() && ShowPeer)
+    {
+      message_log(LOG_ERROR, "Apply a template and inspect PEER in separate Iutil invocations");
+      return 1;
+    }
   if (DBName.IsEmpty()) {
     DBName = __IB_DefaultDbName;
     message_log (LOG_WARN, "No database name specified! Using default \"%s\"", DBName.c_str() );
@@ -536,7 +674,25 @@ int _Iutil_main(int argc, char **argv)
 
   pdb = (IDB *)vdb->GetIDB (1); // Get the IDB
   if (pdb == NULL)
-    return -1;
+    {
+      delete vdb;
+      return -1;
+    }
+
+  if (!InjectTemplate.IsEmpty())
+    {
+      if (!pdb->IsDbCompatible())
+        {
+          message_log(LOG_ERROR, "Database must be compatible before applying a template");
+          delete vdb;
+          return 1;
+        }
+      const STRING ini = pdb->ComposeDbFn(DbExtDbInfo);
+      // Close the existing IDB before directly replacing its configuration;
+      // otherwise its in-memory registry could overwrite the new policy.
+      delete vdb;
+      return ApplyManagedProfile(ini, InjectTemplate, InjectDefaults);
+    }
 
   if (ImportDb.GetLength())
     {
@@ -607,6 +763,22 @@ int _Iutil_main(int argc, char **argv)
     return 0;
   }
 
+  if (ShowPeer)
+    {
+      const std::vector<unsigned char>& eligible = pdb->GetPeerFieldEligibility();
+      size_t selected = 0;
+      for (size_t i = 1; i <= eligible.size(); ++i)
+        {
+          DFD dfd;
+          if (!pdb->DfdtGetEntry(i, &dfd)) continue;
+          const bool yes = eligible[i - 1] != 0;
+          if (yes) ++selected;
+          cout << (yes ? "+ " : "- ") << dfd.GetFieldName() << endl;
+        }
+      cout << "PEER eligible fields: " << selected << "/" << eligible.size() << endl;
+      delete vdb;
+      return 0;
+    }
   if (Optimize) {
     pdb->MergeIndexFiles();
   }
