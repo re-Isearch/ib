@@ -14,7 +14,7 @@ static std::string PeerNormalized(const STRING& value)
   const size_t end = result.find_last_not_of(" \t\r\n");
   result = result.substr(start, end - start + 1);
   for (char& ch : result)
-    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
   return result;
 }
 
@@ -154,8 +154,9 @@ struct MAPPED_PEER_RESOLVER::STATE
         Fields->GetEntry(i, &dfd);
         const STRING name = dfd.GetFieldName();
         Descriptors.push_back({name, name.Count(), dfd.GetFileNumber()});
-        if (eligibleFields && i <= eligibleFields->size())
-          Descriptors.back().Eligible = (*eligibleFields)[i - 1] != 0;
+        if (eligibleFields)
+          Descriptors.back().Eligible =
+            i <= eligibleFields->size() && (*eligibleFields)[i - 1] != 0;
       }
   }
 
