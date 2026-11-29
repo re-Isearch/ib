@@ -66,23 +66,51 @@ static int ApplyManagedProfile(const STRING& ini, const STRING& requested, bool 
       return 1;
     }
 
-  REGISTRY merged("Iutil");
-  // The registry uses last definition wins; order controls precedence.
-  if (defaults && !merged.ProfileAddFromFile(source))
+  // Normalize input first. The XML importer appends repeated elements,
+  // whereas INI overrides replace entries. Round-tripping just the template
+  // through INI ensures identical precedence for both input formats.
+  REGISTRY recipe("Iutil recipe");
+  if (!recipe.ProfileAddFromFile(source))
     {
       message_log(LOG_ERROR, "Template '%s' is empty or invalid", source.c_str());
+      return 1;
+    }
+  FILE *recipeStream = tmpfile();
+  if (!recipeStream)
+    {
+      message_log(LOG_ERRNO, "Cannot stage template '%s'", source.c_str());
+      return 1;
+    }
+  recipe.Write(recipeStream);
+  if (fflush(recipeStream) != 0)
+    {
+      fclose(recipeStream);
+      return 1;
+    }
+
+  REGISTRY merged("Iutil");
+  const auto applyRecipe = [&]() -> bool
+    {
+      rewind(recipeStream);
+      return merged.ProfileAddFromFile(recipeStream) != 0;
+    };
+  if (defaults && !applyRecipe())
+    {
+      fclose(recipeStream);
       return 1;
     }
   if (!merged.ProfileAddFromFile(ini))
     {
+      fclose(recipeStream);
       message_log(LOG_ERROR, "Cannot read database configuration '%s'", ini.c_str());
       return 1;
     }
-  if (!defaults && !merged.ProfileAddFromFile(source))
+  if (!defaults && !applyRecipe())
     {
-      message_log(LOG_ERROR, "Template '%s' is empty or invalid", source.c_str());
+      fclose(recipeStream);
       return 1;
     }
+  fclose(recipeStream);
 
   // Stage a full replacement before touching the original; the registry
   // intentionally expands includes and always serializes INI.
