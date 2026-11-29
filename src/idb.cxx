@@ -421,6 +421,8 @@ bool IDB::Open (const STRING& NewPathName, const STRING& NewFileName,
 
   // Load DbInfo file
   DbInfoChanged = false;
+  PeerFieldEligibilityValid = false;
+  PeerFieldEligibility.clear();
 
   try {
     MainRegistry = new REGISTRY (RegistrationTitle);
@@ -1819,10 +1821,35 @@ FC IDB::GetNextFC (const GPTYPE& HitGp, const STRING& fieldname, size_t offset)
 //
 
 
+const std::vector<unsigned char>& IDB::GetPeerFieldEligibility()
+{
+  const size_t total = MainDfdt ? MainDfdt->GetTotalEntries() : 0;
+  if (!PeerFieldEligibilityValid || PeerFieldEligibility.size() != total)
+    {
+      STRLIST includes, excludes;
+      if (MainRegistry)
+        {
+          MainRegistry->ProfileGetString("PEER", "IncludeFields", &includes);
+          MainRegistry->ProfileGetString("PEER", "ExcludeFields", &excludes);
+        }
+      PeerFieldEligibility.assign(total, 1);
+      for (size_t i = 1; i <= total; ++i)
+        {
+          DFD dfd;
+          if (MainDfdt->GetEntry(i, &dfd))
+            PeerFieldEligibility[i - 1] =
+              PeerFieldEligible(dfd.GetFieldName(), includes, excludes) ? 1 : 0;
+        }
+      PeerFieldEligibilityValid = true;
+    }
+  return PeerFieldEligibility;
+}
+
 std::unique_ptr<PEER_RESOLVER> IDB::CreatePeerResolver()
 {
   return std::unique_ptr<PEER_RESOLVER>(
-      new MAPPED_PEER_RESOLVER(*this, *GetPeerFieldCache(), lastPeerField));
+      new MAPPED_PEER_RESOLVER(*this, *GetPeerFieldCache(), lastPeerField,
+                               &GetPeerFieldEligibility()));
 }
 
 
