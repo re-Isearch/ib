@@ -33,7 +33,20 @@ static bool PeerPatternMatches(const std::string& name, const STRING& token)
 static bool PeerMatchesAny(const std::string& name, const STRLIST& patterns)
 {
   for (const STRLIST *p = patterns.Next(); p != &patterns; p = p->Next())
-    if (PeerPatternMatches(name, p->Value())) return true;
+    {
+      // INI supplies individual list entries; XML import can supply a
+      // comma-delimited text node. Accept both without changing REGISTRY.
+      const std::string text(p->Value().c_str());
+      size_t begin = 0;
+      while (begin <= text.size())
+        {
+          const size_t end = text.find(',', begin);
+          const STRING pattern(text.substr(begin, end - begin).c_str());
+          if (PeerPatternMatches(name, pattern)) return true;
+          if (end == std::string::npos) break;
+          begin = end + 1;
+        }
+    }
   return false;
 }
 
