@@ -49,6 +49,19 @@ static STRING FindManagedProfile(const STRING& requested)
   if (FileExists(path)) return path;
   path = STRING("../conf/") + name; // Running Iutil from a CMake build dir
   if (FileExists(path)) return path;
+  // Also resolve relative to the executable, not just the caller's cwd.
+  // The default CMake install places templates beside lib/ib libraries.
+  const STRING executable = FindExecutable();
+  if (!executable.IsEmpty())
+    {
+      const STRING directory = RemoveFileName(executable);
+      path = directory + STRING("/../lib/ib/conf/") + name;
+      if (FileExists(path)) return path;
+      path = directory + STRING("/../lib64/ib/conf/") + name;
+      if (FileExists(path)) return path;
+      path = directory + STRING("/../conf/") + name;
+      if (FileExists(path)) return path;
+    }
   return NulString;
 }
 
