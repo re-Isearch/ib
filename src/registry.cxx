@@ -1330,9 +1330,11 @@ size_t REGISTRY::ProfileAddFromFile (FILE *Fp, int depth)
 
 	  if (count == 0 && buf[0] == '<')
 	    {
-	      // Sgml Style .ini
-	      fseek(Fp, -strlen(buf), SEEK_CUR);
-	      AddFromSgml(Fp);
+	      // XML/SGML is a supported registry input format. Return its actual
+	      // parsed entry count, not zero (which falsely reports an empty file).
+	      if (fseek(Fp, -static_cast<long>(strlen(buf)), SEEK_CUR) != 0)
+	        return count;
+	      return count + AddFromSgml(Fp);
 	    }
 	  // Grab lines, a trailing \ is a continuation..
 	  for (;;)
