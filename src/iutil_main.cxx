@@ -668,10 +668,19 @@ int _Iutil_main(int argc, char **argv)
   message_log (LOG_INFO, "Iutil %s (%s)", __IB_Version, __HostPlatform);
   if (ListTemplates)
     {
-      cout << "cirrus-wikipedia  - Cirrus Wikipedia NDJSON (CIRRUSNDJSON)" << endl;
-      cout << "patents           - US patent Green Book (USPAT)" << endl;
+      const STRING cirrus = FindManagedProfile("cirrus-wikipedia");
+      const STRING patents = FindManagedProfile("patents");
+      cout << "cirrus-wikipedia  - Cirrus Wikipedia NDJSON: "
+           << (cirrus.IsEmpty() ? "(not installed)" : cirrus.c_str()) << endl;
+      cout << "patents           - US patent Green Book: "
+           << (patents.IsEmpty() ? "(not installed)" : patents.c_str()) << endl;
       cout << "An explicit INI/XML file path is also accepted." << endl;
       return 0;
+    }
+  if (!InjectTemplate.IsEmpty() && DBName.IsEmpty())
+    {
+      message_log(LOG_ERROR, "Specify -d <physical-index> when injecting a template");
+      return 1;
     }
   if (!InjectTemplate.IsEmpty() && ShowPeer)
     {
@@ -819,6 +828,8 @@ int _Iutil_main(int argc, char **argv)
           cout << (yes ? "+ " : "- ") << dfd.GetFieldName() << endl;
         }
       cout << "PEER eligible fields: " << selected << "/" << eligible.size() << endl;
+      if (!eligible.empty() && selected == 0)
+        cerr << "Warning: no PEER fields are eligible; check template patterns with -vf." << endl;
       delete vdb;
       return 0;
     }
