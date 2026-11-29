@@ -46,6 +46,7 @@ static void matching()
   require(!PeerFieldEligible("ROOT", patterns("ROOT/"), empty), "prefix without star is exact");
   require(PeerFieldEligible("ROOT/one", patterns("ROOT*"), empty), "prefix wildcard may match empty or nonempty suffix");
   require(PeerFieldEligible("text", patterns("title,text"), empty), "XML comma-delimited text nodes");
+  require(PeerFieldEligible("ANY", patterns("*"), patterns("<none>")), "explicitly empty exclusion rule");
   require(PeerFieldEligible("title", patterns("title,text"), empty), "XML comma-delimited first item");
 }
 
@@ -60,8 +61,8 @@ static void registry()
   writeText(base, "[DbInfo]\nDateLastModified=2026-11-25T11:00:57Z\n"
                   "[PEER]\nIncludeFields=title\nExcludeFields=metadata*\n");
   writeText(source, "[PEER]\nIncludeFields=text,heading*\nExcludeFields=timestamp*\n");
-  writeText(xml, "<PEER><IncludeFields>title,text</IncludeFields>"
-                 "<ExcludeFields>timestamp*</ExcludeFields></PEER>\n");
+  writeText(xml, "<PEER><IncludeFields>text,heading*</IncludeFields>"
+                 "<ExcludeFields>none</ExcludeFields></PEER>\n");
   writeText(included, "[PEER]\nIncludeFields=title\n"
                       "#include \"peer-policy-template.ini\"\n");
 
@@ -112,9 +113,29 @@ static void registry()
   xmlRegistry.ProfileGetString("PEER","ExcludeFields",&xmlExcludes);
   require(PeerFieldEligible("text",xmlIncludes,xmlExcludes),
           "XML imported PEER includes work");
-  require(!PeerFieldEligible("timestamp",xmlIncludes,xmlExcludes),
-          "XML imported PEER exclusions work");
+  require(!PeerFieldEligible("title",xmlIncludes,xmlExcludes),
+          "XML imported PEER includes restrict other fields");
 
+  // XML's AddData appends. Round-trip the isolated XML template through INI
+  // before applying it so its keys replace previous INI keys.
+  FILE *stream = tmpfile();
+  require(stream != NULL, "create XML normalization stream");
+  xmlRegistry.Write(stream);
+  rewind(stream);
+  REGISTRY withXmlOverride("tests");
+  require(withXmlOverride.ProfileAddFromFile(base) > 0, "load base before XML overlay");
+  require(withXmlOverride.ProfileAddFromFile(stream) > 0, "apply normalized XML overlay");
+  fclose(stream);
+  STRLIST normIncludes, normExcludes;
+  withXmlOverride.ProfileGetString("PEER","IncludeFields",&normIncludes);
+  withXmlOverride.ProfileGetString("PEER","ExcludeFields",&normExcludes);
+  require(PeerFieldEligible("heading0",normIncludes,normExcludes),
+          "XML overlay replaces the old include list");
+  require(!PeerFieldEligible("title",normIncludes,normExcludes),
+          "XML overlay no longer inherits the old include list");
+  require(PeerFieldEligible("timestamp",patterns("*"),normExcludes),
+          "XML overlay clears an old exclusion");
+  
   std::remove(base);
   std::remove(source);
   std::remove(xml);
