@@ -101,6 +101,7 @@ public:
   size_t ProfileLoadFromFile(const STRING& FileName, const STRLIST& Position);
 
   size_t ProfileAddFromFile(const STRING& FileName, int depth=0);
+  size_t ProfileAddFromFile(FILE *Fp, int depth=0);
   size_t ProfileAddFromFile(const STRING& FileName, const STRLIST& Position, int depth=0);
 
   void ProfileWrite(ostream& os, const STRING& FileName, const STRLIST& Position);
@@ -143,7 +144,6 @@ public:
 
 private:
 //	enum RegFormats { UnknownFormat, IniFormat, RegFormat, SgmlFormat } Format;
-  size_t ProfileAddFromFile (FILE *Fp, int depth = 0);
   size_t LoadFromFile(const STRING& FileName);
   size_t AddFromFile (FILE *Fp);
   size_t AddFromFile(const STRING& FileName);
