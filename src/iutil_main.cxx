@@ -109,7 +109,9 @@ static int ApplyManagedProfile(const STRING& ini, const STRING& requested, bool 
     }
 
   merged.Write(fp);
-  const bool wrote = ferror(fp) == 0 && fflush(fp) == 0 && fclose(fp) == 0;
+  bool wrote = ferror(fp) == 0;
+  if (fflush(fp) != 0) wrote = false;
+  if (fclose(fp) != 0) wrote = false;
   if (!wrote)
     {
       remove(temp.c_str());
