@@ -472,9 +472,50 @@ static void integration()
   _globalMessageLogger.Init(LOG_ALL & ~LOG_DEBUG,"peer-resolver",stderr);
 }
 
+static void eligibleFields()
+{
+  Database db("peer-policy-mask");
+  db.Add("ROOT",{FC(0,999)});
+  db.Add("ROOT/INNER",{FC(100,199)});
+  db.Add("Z",{FC(100,199)});
+
+  std::vector<unsigned char> mask(db.Fields.GetTotalEntries(),0);
+  for (size_t i = 1; i <= mask.size(); ++i)
+    {
+      DFD field;
+      db.Fields.GetEntry(i,&field);
+      if (field.GetFieldName() == "ROOT") mask[i-1] = 1;
+    }
+  {
+    db.Last = 0;
+    MAPPED_PEER_RESOLVER root(db,db.Cache,db.Last,&mask);
+    require(root.Resolve(FC(120,125)) == FC(0,999),
+            "excluded nested fields cannot become PEER containers");
+  }
+  for (size_t i = 1; i <= mask.size(); ++i)
+    {
+      DFD field;
+      db.Fields.GetEntry(i,&field);
+      mask[i-1] = field.GetFieldName() == "ROOT/INNER" ? 1 : 0;
+    }
+  {
+    db.Last = 0;
+    MAPPED_PEER_RESOLVER child(db,db.Cache,db.Last,&mask);
+    require(child.Resolve(FC(120,125)) == FC(100,199),
+            "an eligible nested field may become the PEER container");
+  }
+  mask.assign(mask.size(),0);
+  {
+    db.Last = 0;
+    MAPPED_PEER_RESOLVER none(db,db.Cache,db.Last,&mask);
+    require(none.Resolve(FC(120,125)) == FC(120,125),
+            "empty eligible set cannot select an excluded container");
+  }
+}
+
 int main(int argc, char **argv)
 {
   if (argc == 2 && std::string(argv[1]) == "--benchmark") { sparseFields(true); return 0; }
-  equivalence(); repeatedLookups(); searchWindows(); completeResolutions(); sparseFields(); lifetimes(); integration();
+  equivalence(); eligibleFields(); repeatedLookups(); searchWindows(); completeResolutions(); sparseFields(); lifetimes(); integration();
   std::cout << "Prepared peer resolution, mapping reuse and lifetime regressions passed\n";
 }
