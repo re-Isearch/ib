@@ -1,7 +1,49 @@
 #include "common.hxx"
 #include "peerresolver.hxx"
 #include "fcache.hxx"
+#include <cctype>
 #include <limits>
+#include <string>
+
+// Compile this decision once for each DFDT field, never during hit resolution.
+static std::string PeerNormalized(const STRING& value)
+{
+  std::string result(value.c_str());
+  const size_t start = result.find_first_not_of(" \t\r\n");
+  if (start == std::string::npos) return std::string();
+  const size_t end = result.find_last_not_of(" \t\r\n");
+  result = result.substr(start, end - start + 1);
+  for (char& ch : result)
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  return result;
+}
+
+static bool PeerPatternMatches(const std::string& name, const STRING& token)
+{
+  std::string pattern = PeerNormalized(token);
+  if (pattern.empty()) return false;
+  if (pattern.back() == '*')
+    {
+      pattern.pop_back();
+      return name.compare(0, pattern.size(), pattern) == 0;
+    }
+  return name == pattern;
+}
+
+static bool PeerMatchesAny(const std::string& name, const STRLIST& patterns)
+{
+  for (const STRLIST *p = patterns.Next(); p != &patterns; p = p->Next())
+    if (PeerPatternMatches(name, p->Value())) return true;
+  return false;
+}
+
+bool PeerFieldEligible(const STRING& field, const STRLIST& includes,
+                       const STRLIST& excludes)
+{
+  const std::string name = PeerNormalized(field);
+  return (includes.IsEmpty() || PeerMatchesAny(name, includes)) &&
+         !PeerMatchesAny(name, excludes);
+}
 
 struct MAPPED_PEER_RESOLVER::STATE
 {
@@ -61,6 +103,7 @@ struct MAPPED_PEER_RESOLVER::STATE
     size_t Depth;
     INT FileNumber;
     STRING FileName;
+    bool Eligible = true;
     bool PathChecked = false, HasPath = false;
     SEARCH_WINDOW Window;
     std::vector<FC> Run;
@@ -83,7 +126,8 @@ struct MAPPED_PEER_RESOLVER::STATE
   PEER_RESOLVER_STATISTICS Statistics;
   bool Profile;
 
-  STATE(IDBOBJ& db, FCACHE& cache, size_t& last)
+  STATE(IDBOBJ& db, FCACHE& cache, size_t& last,
+        const std::vector<unsigned char>* eligibleFields)
     : Db(db), Fields(db.GetDfdt()), Cache(cache), LastPeerField(last),
       Mappings(sizeof(void*) >= 8 ? cache.RetainMappings() : MultiMMapSession::SCOPED_MAPPINGS()),
       Before(cache.GetMappingStatistics()),
@@ -97,6 +141,8 @@ struct MAPPED_PEER_RESOLVER::STATE
         Fields->GetEntry(i, &dfd);
         const STRING name = dfd.GetFieldName();
         Descriptors.push_back({name, name.Count(), dfd.GetFileNumber()});
+        if (eligibleFields && i <= eligibleFields->size())
+          Descriptors.back().Eligible = (*eligibleFields)[i - 1] != 0;
       }
   }
 
@@ -144,6 +190,7 @@ struct MAPPED_PEER_RESOLVER::STATE
       {
         const size_t x = i % total;
         FIELD& field = Descriptors[x];
+        if (!field.Eligible) continue;
         if (Profile) ++Statistics.FieldTests;
         if (field.Depth > 0 && peerDepth == 0) haveDepth = true;
         else if (haveDepth && field.Depth == 0) continue;
@@ -256,8 +303,9 @@ struct MAPPED_PEER_RESOLVER::STATE
   }
 };
 
-MAPPED_PEER_RESOLVER::MAPPED_PEER_RESOLVER(IDBOBJ& db, FCACHE& cache, size_t& last)
-  : State(new STATE(db, cache, last)) { }
+MAPPED_PEER_RESOLVER::MAPPED_PEER_RESOLVER(IDBOBJ& db, FCACHE& cache, size_t& last,
+                                           const std::vector<unsigned char>* eligibleFields)
+  : State(new STATE(db, cache, last, eligibleFields)) { }
 MAPPED_PEER_RESOLVER::~MAPPED_PEER_RESOLVER() = default;
 FC MAPPED_PEER_RESOLVER::Resolve(const FC& hit) { return State->Resolve(hit); }
 PEER_RESOLVER_STATISTICS MAPPED_PEER_RESOLVER::GetStatistics() const
