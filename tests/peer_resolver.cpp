@@ -479,8 +479,12 @@ static void eligibleFields()
 {
   Database db("peer-policy-mask");
   db.Add("ROOT",{FC(0,999)});
-  db.Add("ROOT/INNER",{FC(100,199)});
+  // '/' is a reserved field-name character; '|' is a valid path separator
+  // recognized by STRING::Count() for nested structural fields.
+  db.Add("ROOT|INNER",{FC(100,199)});
   db.Add("Z",{FC(100,199)});
+  require(db.Fields.GetTotalEntries() == 3,
+          "all PEER policy fixture fields must be accepted by the DFDT");
 
   std::vector<unsigned char> mask(db.Fields.GetTotalEntries(),0);
   for (size_t i = 1; i <= mask.size(); ++i)
@@ -495,12 +499,15 @@ static void eligibleFields()
     require(root.Resolve(FC(120,125)) == FC(0,999),
             "excluded nested fields cannot become PEER containers");
   }
+  size_t nestedMatches = 0;
   for (size_t i = 1; i <= mask.size(); ++i)
     {
       DFD field;
       db.Fields.GetEntry(i,&field);
-      mask[i-1] = field.GetFieldName() == "ROOT/INNER" ? 1 : 0;
+      mask[i-1] = field.GetFieldName() == "ROOT|INNER" ? 1 : 0;
+      nestedMatches += mask[i-1];
     }
+  require(nestedMatches == 1, "nested PEER field must exist in the physical DFDT");
   {
     db.Last = 0;
     MAPPED_PEER_RESOLVER child(db,db.Cache,db.Last,&mask);
