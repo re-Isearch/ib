@@ -58,6 +58,8 @@ enum DbState {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winconsistent-missing-override"
 
+#include <vector>
+
 class IDB : public IDBOBJ {
 friend class INDEX;
 friend class IRSET;
@@ -226,6 +228,8 @@ public:
   FC GetPeerFc (const GPTYPE& HitGp, STRING *NodeNamePtr = NULL);
   FC GetPeerFc (const FC& HitFc,     STRING *NodeNamePtr = NULL);
   std::unique_ptr<PEER_RESOLVER> CreatePeerResolver() override;
+  // 1-based DFDT eligibility (stored at vector index i-1); compiled per IDB.
+  const std::vector<unsigned char>& GetPeerFieldEligibility();
   // A variant to look in a specific field
   FC GetPeerFc (const FC& HitFc,     const STRING& Fieldname);
 
@@ -297,7 +301,10 @@ public:
   STRING GetMaintainer() const; // Html mailto:
 
 //
-  void DfdtAddEntry(const DFD& NewDfd) {  MainDfdt->AddEntry(NewDfd);};
+  void DfdtAddEntry(const DFD& NewDfd) {
+    MainDfdt->AddEntry(NewDfd);
+    PeerFieldEligibilityValid = false;
+  };
   bool DfdtGetEntry(const size_t Index, PDFD DfdRecord) const {  return MainDfdt->GetEntry(Index, DfdRecord);};
   size_t DfdtGetTotalEntries() const { return MainDfdt->GetTotalEntries ();};
   PDOCTYPE GetDocTypePtr(const DOCTYPE_ID& DocType) const;
@@ -865,6 +872,9 @@ private:
 
   // helpers
   size_t      lastPeerField;
+  std::vector<unsigned char> PeerFieldEligibility;
+  bool        PeerFieldEligibilityValid = false;
+  bool        PeerFieldPolicyRestricted = false;
 
   //
 

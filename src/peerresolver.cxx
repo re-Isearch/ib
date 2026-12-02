@@ -1,7 +1,62 @@
 #include "common.hxx"
 #include "peerresolver.hxx"
 #include "fcache.hxx"
+#include <cctype>
 #include <limits>
+#include <string>
+
+// Compile this decision once for each DFDT field, never during hit resolution.
+static std::string PeerNormalized(const STRING& value)
+{
+  std::string result(value.c_str());
+  const size_t start = result.find_first_not_of(" \t\r\n");
+  if (start == std::string::npos) return std::string();
+  const size_t end = result.find_last_not_of(" \t\r\n");
+  result = result.substr(start, end - start + 1);
+  for (char& ch : result)
+    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  return result;
+}
+
+static bool PeerPatternMatches(const std::string& name, const STRING& token)
+{
+  std::string pattern = PeerNormalized(token);
+  if (pattern.empty() || pattern == "<none>") return false;
+  if (pattern.back() == '*')
+    {
+      pattern.pop_back();
+      return name.compare(0, pattern.size(), pattern) == 0;
+    }
+  return name == pattern;
+}
+
+static bool PeerMatchesAny(const std::string& name, const STRLIST& patterns)
+{
+  for (const STRLIST *p = patterns.Next(); p != &patterns; p = p->Next())
+    {
+      // INI supplies individual list entries; XML import can supply a
+      // comma-delimited text node. Accept both without changing REGISTRY.
+      const std::string text(p->Value().c_str());
+      size_t begin = 0;
+      while (begin <= text.size())
+        {
+          const size_t end = text.find(',', begin);
+          const STRING pattern(text.substr(begin, end - begin).c_str());
+          if (PeerPatternMatches(name, pattern)) return true;
+          if (end == std::string::npos) break;
+          begin = end + 1;
+        }
+    }
+  return false;
+}
+
+bool PeerFieldEligible(const STRING& field, const STRLIST& includes,
+                       const STRLIST& excludes)
+{
+  const std::string name = PeerNormalized(field);
+  return (includes.IsEmpty() || PeerMatchesAny(name, includes)) &&
+         !PeerMatchesAny(name, excludes);
+}
 
 struct MAPPED_PEER_RESOLVER::STATE
 {
@@ -78,25 +133,47 @@ struct MAPPED_PEER_RESOLVER::STATE
   FCACHE& Cache;
   size_t& LastPeerField;
   std::vector<FIELD> Descriptors;
+  // Zero-based DFDT indices in their original order, but only eligible fields.
+  std::vector<size_t> ActiveFields;
+  // Maps any original DFDT cursor to the next active slot (with wraparound).
+  std::vector<size_t> FirstActiveFrom;
+  bool Restricted;
   MultiMMapSession::SCOPED_MAPPINGS Mappings;
   MultiMMapSession::STATISTICS Before;
   PEER_RESOLVER_STATISTICS Statistics;
   bool Profile;
 
-  STATE(IDBOBJ& db, FCACHE& cache, size_t& last)
+  STATE(IDBOBJ& db, FCACHE& cache, size_t& last,
+        const std::vector<unsigned char>* eligibleFields)
     : Db(db), Fields(db.GetDfdt()), Cache(cache), LastPeerField(last),
+      Restricted(eligibleFields != nullptr),
       Mappings(sizeof(void*) >= 8 ? cache.RetainMappings() : MultiMMapSession::SCOPED_MAPPINGS()),
       Before(cache.GetMappingStatistics()),
       Profile(db.GetDebugMode())
   {
     const size_t total = Fields ? Fields->GetTotalEntries() : 0;
     Descriptors.reserve(total);
+    ActiveFields.reserve(total);
     for (size_t i = 1; i <= total; ++i)
       {
         DFD dfd;
         Fields->GetEntry(i, &dfd);
         const STRING name = dfd.GetFieldName();
         Descriptors.push_back({name, name.Count(), dfd.GetFileNumber()});
+        if (!Restricted || (i <= eligibleFields->size() && (*eligibleFields)[i - 1]))
+          ActiveFields.push_back(i - 1);
+      }
+    // Compute the starting slot once for each possible DFDT cursor.
+    // The scan still begins at LastPeerField and wraps in original field order.
+    if (Restricted && !ActiveFields.empty())
+      {
+        FirstActiveFrom.resize(total);
+        size_t next = ActiveFields.size();
+        for (size_t i = total; i-- > 0;)
+          {
+            if (next > 0 && ActiveFields[next - 1] == i) --next;
+            FirstActiveFrom[i] = next < ActiveFields.size() ? next : 0;
+          }
       }
   }
 
@@ -119,7 +196,8 @@ struct MAPPED_PEER_RESOLVER::STATE
   FC Resolve(const FC& hit)
   {
     const size_t total = Descriptors.size();
-    if (!total) return hit;
+    // With an active filter, a miss is no container, not the original hit.
+    if (ActiveFields.empty()) return Restricted ? FC() : hit;
     if (LastPeerField < 1 || LastPeerField > total)
       if ((LastPeerField = total / 3) < 1) LastPeerField = 1;
     const size_t start = LastPeerField - 1;
@@ -132,7 +210,7 @@ struct MAPPED_PEER_RESOLVER::STATE
       {
         if (Profile) ++Statistics.ContainerResultHits;
         LastPeerField = Previous.LastField;
-        return Previous.Found ? Previous.Peer : hit;
+        return Previous.Found ? Previous.Peer : (Restricted ? FC() : hit);
       }
 
     FC peer = hit;
@@ -140,9 +218,11 @@ struct MAPPED_PEER_RESOLVER::STATE
     size_t peerDepth = 0;
     bool first = true, haveDepth = false, reusable = true;
     SEARCH_WINDOW window;
-    for (size_t i = start; i < total + start; ++i)
+    size_t position = Restricted ? FirstActiveFrom[start] : start;
+    for (size_t i = 0; i < ActiveFields.size(); ++i)
       {
-        const size_t x = i % total;
+        const size_t x = ActiveFields[position];
+        if (++position == ActiveFields.size()) position = 0;
         FIELD& field = Descriptors[x];
         if (Profile) ++Statistics.FieldTests;
         if (field.Depth > 0 && peerDepth == 0) haveDepth = true;
@@ -252,12 +332,13 @@ struct MAPPED_PEER_RESOLVER::STATE
     Previous.RangeRevision = Fields->GetFcRangeRevision();
     Previous.Found = !first;
     Previous.Reusable = reusable;
-    return peer;
+    return first && Restricted ? FC() : peer;
   }
 };
 
-MAPPED_PEER_RESOLVER::MAPPED_PEER_RESOLVER(IDBOBJ& db, FCACHE& cache, size_t& last)
-  : State(new STATE(db, cache, last)) { }
+MAPPED_PEER_RESOLVER::MAPPED_PEER_RESOLVER(IDBOBJ& db, FCACHE& cache, size_t& last,
+                                           const std::vector<unsigned char>* eligibleFields)
+  : State(new STATE(db, cache, last, eligibleFields)) { }
 MAPPED_PEER_RESOLVER::~MAPPED_PEER_RESOLVER() = default;
 FC MAPPED_PEER_RESOLVER::Resolve(const FC& hit) { return State->Resolve(hit); }
 PEER_RESOLVER_STATISTICS MAPPED_PEER_RESOLVER::GetStatistics() const

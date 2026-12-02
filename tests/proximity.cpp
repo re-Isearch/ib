@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -328,8 +329,41 @@ static void malformedRpn(Database& db)
           "malformed RPN must return an error, not its last partial result");
 }
 
+// Isolate the persistent MDT fixture from the CTest working directory.
+// A second test invocation must not append to a previous run's MDT.
+struct ProximityFixtureDirectory
+{
+  const std::filesystem::path previous = std::filesystem::current_path();
+  std::filesystem::path temporary;
+
+  ProximityFixtureDirectory()
+  {
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    for (unsigned attempt = 0; attempt < 100; ++attempt)
+      {
+        const auto candidate = std::filesystem::temp_directory_path() /
+          ("ib-proximity-" + std::to_string(nonce) + "-" + std::to_string(attempt));
+        if (std::filesystem::create_directory(candidate))
+          {
+            temporary = candidate;
+            break;
+          }
+      }
+    require(!temporary.empty(), "create isolated PROX fixture directory");
+    std::filesystem::current_path(temporary);
+  }
+
+  ~ProximityFixtureDirectory()
+  {
+    std::error_code ignored;
+    std::filesystem::current_path(previous, ignored);
+    if (!temporary.empty()) std::filesystem::remove_all(temporary, ignored);
+  }
+};
+
 int main(int argc,char **argv)
 {
+  ProximityFixtureDirectory fixture;
   Database db; regression(db); malformedRpn(db);
   if (argc == 2 && std::string(argv[1]) == "--regression-only") return 0;
   examples(db); randomized(db); recordOrder(db); parser(); dispatch(db); dense(db);

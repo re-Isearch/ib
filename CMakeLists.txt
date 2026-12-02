@@ -1010,6 +1010,10 @@ if(IB_BUILD_SCORING_TESTS)
     ib_common_includes(peer_resolver_test)
     target_link_libraries(peer_resolver_test PRIVATE ibSearch ibDoc ibProcess ibIO)
     add_test(NAME peer_resolver COMMAND peer_resolver_test)
+    add_executable(peer_policy_test tests/peer_policy.cpp)
+    ib_common_includes(peer_policy_test)
+    target_link_libraries(peer_policy_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    add_test(NAME peer_policy COMMAND peer_policy_test)
     add_executable(zip_merge_test tests/zip_merge.cpp)
     ib_common_includes(zip_merge_test)
     target_link_libraries(zip_merge_test PRIVATE ibSearch ibDoc ibProcess ibIO)
@@ -1114,6 +1118,14 @@ install(
     ARCHIVE DESTINATION "${IB_INSTALL_LIBDIR}"
     LIBRARY DESTINATION "${IB_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${IB_INSTALL_BINDIR}"
+)
+
+# ResolveConfigPath() searches lib/ib/conf for installed policy recipes.
+install(
+    FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/conf/peer-cirrus-wikipedia.ini"
+        "${CMAKE_CURRENT_SOURCE_DIR}/conf/peer-uspat-greenbook.ini"
+    DESTINATION "${IB_INSTALL_LIBDIR}/conf"
 )
 
 if(IB_CREATE_USER_PLUGIN_DIR)

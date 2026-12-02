@@ -11,6 +11,14 @@ Description:   Command-line utility for Isearch databases
 #include <string.h>
 #include <iostream>
 #include <iomanip>
+#include <string>
+#include <vector>
+#include <sys/stat.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#else
+#include <process.h>
+#endif
 #include "common.hxx"
 #include "vidb.hxx"
 #include "record.hxx"
@@ -21,9 +29,208 @@ Description:   Command-line utility for Isearch databases
 # include <direct.h>
 #endif
 #include "registry.hxx"
+#include "peerresolver.hxx"
 
 
 #include "io.hxx"
+
+// Templates are recipes, not live dependencies. Applying one materializes the
+// effective registry into <database>.ini; normal indexing continues unchanged.
+static STRING FindManagedProfile(const STRING& requested)
+{
+  STRING name(requested);
+  if (requested == "cirrus-wikipedia")
+    name = "peer-cirrus-wikipedia.ini";
+  else if (requested == "patents")
+    name = "peer-uspat-greenbook.ini";
+
+  if (FileExists(name)) return name;
+  STRING path = ResolveConfigPath(name);
+  if (FileExists(path)) return path;
+  path = STRING("conf/") + name;
+  if (FileExists(path)) return path;
+  path = STRING("../conf/") + name; // Running Iutil from a CMake build dir
+  if (FileExists(path)) return path;
+  // Also resolve relative to the executable, not just the caller's cwd.
+  // The default CMake install places templates beside lib/ib libraries.
+  const STRING executable = FindExecutable();
+  if (!executable.IsEmpty())
+    {
+      const STRING directory = RemoveFileName(executable);
+      path = directory + STRING("/../lib/ib/conf/") + name;
+      if (FileExists(path)) return path;
+      path = directory + STRING("/../lib64/ib/conf/") + name;
+      if (FileExists(path)) return path;
+      path = directory + STRING("/../conf/") + name;
+      if (FileExists(path)) return path;
+    }
+  return NulString;
+}
+
+// An explicit policy can be intentionally narrow, so warn on individual
+// unmatched inclusion patterns rather than an arbitrary coverage percentage.
+// Reuse the resolver's actual exact/prefix/case-insensitive match semantics.
+static void WarnUnmatchedPeerIncludes(const STRLIST& includes,
+                                      const std::vector<STRING>& fieldNames)
+{
+  if (fieldNames.empty() || includes.IsEmpty()) return;
+
+  STRLIST noExclusions;
+  std::vector<std::string> unmatched;
+  size_t checked = 0;
+  for (const STRLIST *p = includes.Next(); p != &includes; p = p->Next())
+    {
+      // INI lists are normally split by REGISTRY. XML imports can contain
+      // comma-delimited text; handle either representation the same way.
+      const std::string value(p->Value().c_str());
+      size_t from = 0;
+      while (from <= value.size())
+        {
+          const size_t comma = value.find(',', from);
+          std::string token = value.substr(from, comma - from);
+          const size_t first = token.find_first_not_of(" \t\r\n");
+          if (first != std::string::npos)
+            {
+              const size_t last = token.find_last_not_of(" \t\r\n");
+              token = token.substr(first, last - first + 1);
+              STRLIST single;
+              single.AddEntry(token.c_str());
+              ++checked;
+              bool matched = false;
+              for (const STRING& name : fieldNames)
+                if (PeerFieldEligible(name, single, noExclusions))
+                  {
+                    matched = true;
+                    break;
+                  }
+              if (!matched) unmatched.push_back(token);
+            }
+          if (comma == std::string::npos) break;
+          from = comma + 1;
+        }
+    }
+
+  if (!unmatched.empty())
+    {
+      cerr << "Iutil [Warn]: " << unmatched.size() << "/" << checked
+           << " PEER inclusion patterns match no DFDT fields: ";
+      for (size_t i = 0; i < unmatched.size(); ++i)
+        cerr << (i ? ", " : "") << unmatched[i];
+      cerr << endl
+           << "Iutil [Warn]: This PEER policy may not suit the index. "
+              "Review inclusion patterns and -show-peer." << endl;
+    }
+}
+
+static int ApplyManagedProfile(const STRING& ini, const STRING& requested,
+                               bool defaults, const std::vector<STRING>& fieldNames)
+{
+  const STRING source = FindManagedProfile(requested);
+  if (source.IsEmpty())
+    {
+      message_log(LOG_ERROR, "Template '%s' not found (try an explicit path)", requested.c_str());
+      return 1;
+    }
+  if (!FileExists(ini))
+    {
+      message_log(LOG_ERROR, "Database configuration '%s' does not exist", ini.c_str());
+      return 1;
+    }
+
+  // Normalize input first. The XML importer appends repeated elements,
+  // whereas INI overrides replace entries. Round-tripping just the template
+  // through INI ensures identical precedence for both input formats.
+  REGISTRY recipe("Iutil recipe");
+  if (!recipe.ProfileAddFromFile(source))
+    {
+      message_log(LOG_ERROR, "Template '%s' is empty or invalid", source.c_str());
+      return 1;
+    }
+  FILE *recipeStream = tmpfile();
+  if (!recipeStream)
+    {
+      message_log(LOG_ERRNO, "Cannot stage template '%s'", source.c_str());
+      return 1;
+    }
+  recipe.Write(recipeStream);
+  if (fflush(recipeStream) != 0)
+    {
+      fclose(recipeStream);
+      return 1;
+    }
+
+  REGISTRY merged("Iutil");
+  const auto applyRecipe = [&]() -> bool
+    {
+      rewind(recipeStream);
+      return merged.ProfileAddFromFile(recipeStream) != 0;
+    };
+  if (defaults && !applyRecipe())
+    {
+      fclose(recipeStream);
+      return 1;
+    }
+  if (!merged.ProfileAddFromFile(ini))
+    {
+      fclose(recipeStream);
+      message_log(LOG_ERROR, "Cannot read database configuration '%s'", ini.c_str());
+      return 1;
+    }
+  if (!defaults && !applyRecipe())
+    {
+      fclose(recipeStream);
+      return 1;
+    }
+  fclose(recipeStream);
+
+  // Stage a full replacement before touching the original; the registry
+  // intentionally expands includes and always serializes INI.
+  std::string temp = std::string(ini.c_str()) + ".iutil.XXXXXX";
+  FILE *fp = NULL;
+#ifndef _WIN32
+  int fd = mkstemp(&temp[0]);
+  if (fd >= 0)
+    {
+      struct stat original;
+      if (stat(ini.c_str(), &original) == 0)
+        fchmod(fd, original.st_mode & 0777);
+      fp = fdopen(fd, "wb");
+      if (!fp) close(fd);
+    }
+#else
+  temp = std::string(ini.c_str()) + ".iutil.tmp";
+  fp = fopen(temp.c_str(), "wb");
+#endif
+  if (!fp)
+    {
+      message_log(LOG_ERRNO, "Cannot stage configuration update for '%s'", ini.c_str());
+      return 1;
+    }
+
+  merged.Write(fp);
+  bool wrote = ferror(fp) == 0;
+  if (fflush(fp) != 0) wrote = false;
+  if (fclose(fp) != 0) wrote = false;
+  if (!wrote)
+    {
+      remove(temp.c_str());
+      message_log(LOG_ERROR, "Failed writing temporary configuration for '%s'", ini.c_str());
+      return 1;
+    }
+  // Do not alter DateLastModified: this changes configuration, not index data.
+  if (rename(temp.c_str(), ini.c_str()) != 0)
+    {
+      message_log(LOG_ERRNO, "Cannot replace configuration '%s'", ini.c_str());
+      remove(temp.c_str());
+      return 1;
+    }
+  cout << "Applied " << source << " to " << ini
+       << (defaults ? " (defaults)" : " (overrides)") << endl;
+  STRLIST includes;
+  merged.ProfileGetString("PEER", "IncludeFields", &includes);
+  WarnUnmatchedPeerIncludes(includes, fieldNames);
+  return 0;
+}
 
 extern "C" {
   int _Iutil_main(int argc, char **argv);
@@ -101,9 +308,20 @@ int _Iutil_main(int argc, char **argv)
       << " -title (X)     // Set database title to (X)." << endl
       << " -copyright (X) // Set database copyright statement." << endl
       << " -comments (X)  // Set database comments statement." << endl
+      << " PEER/SIBLING structural-container field policies (not a general search-field filter):" << endl
+      << " -list-templates // List bundled Cirrus and patent PEER/SIBLING recipes." << endl
+      << " -inject (X)    // Apply named recipe or INI/XML file; overrides existing settings." << endl
+      << " -inject-default (X) // Apply recipe as defaults; existing settings take priority." << endl
+      << " -show-peer     // Show PEER-eligible container fields and unmatched include patterns." << endl
+      << "                // Covers PEER/PEERb/PEERa and supported SIBLING-to-PEER rewrites." << endl
+      << "                // Example Isearch RPN: A B AND C D AND AND SIBLING." << endl
+      << "                // Bundled recipes do not change indexing or ordinary term matching." << endl
+      << "                // Custom INI/XML recipes may set other options; see docs/PeerFieldPolicy.md." << endl
       << " -o (X)         // Document type specific option." << endl << endl
       << "Example:  "<< argv[0] << " -d POETRY -del key1 key2 key3" << endl 
-      << "          "<< argv[0] << " -d LITERATURE -import POETRY" << endl << endl;
+      << "          "<< argv[0] << " -d LITERATURE -import POETRY" << endl
+      << "          "<< argv[0] << " -d WIKI -inject cirrus-wikipedia" << endl
+      << "          "<< argv[0] << " -d WIKI -show-peer" << endl << endl;
     return 0;
   } 
   STRLIST         DocTypeOptions;
@@ -146,6 +364,10 @@ int _Iutil_main(int argc, char **argv)
   INT             dirsMv = 0;
   bool            viewFieldsExtended = false;
   STRING          ScanField;
+  STRING          InjectTemplate;
+  bool            InjectDefaults = false;
+  bool            ListTemplates = false;
+  bool            ShowPeer = false;
 
   INT             Optimize = 0;
   INT             Collapse = 0;
@@ -202,6 +424,21 @@ int _Iutil_main(int argc, char **argv)
 	ScanField = argv[x];
 	Scan = 1;
 	LastUsed = x;
+      } else if (Flag.Equals("-inject") || Flag.Equals("-inject-default")) {
+        InjectDefaults = Flag.Equals("-inject-default");
+        if (++x >= argc)
+          {
+            message_log(LOG_ERROR, "Missing INI/XML template after %s", Flag.c_str());
+            return 1;
+          }
+        InjectTemplate = argv[x];
+        LastUsed = x;
+      } else if (Flag.Equals("-list-templates")) {
+        ListTemplates = true;
+        LastUsed = x;
+      } else if (Flag.Equals("-show-peer")) {
+        ShowPeer = true;
+        LastUsed = x;
       } else if (Flag.Equals("-d")) {
 	if (++x >= argc) {
 	  message_log (LOG_FATAL, "Option error: No database name specified after %s", Flag.c_str());
@@ -497,6 +734,29 @@ int _Iutil_main(int argc, char **argv)
 
 
   message_log (LOG_INFO, "Iutil %s (%s)", __IB_Version, __HostPlatform);
+  if (ListTemplates)
+    {
+      const STRING cirrus = FindManagedProfile("cirrus-wikipedia");
+      const STRING patents = FindManagedProfile("patents");
+      cout << "cirrus-wikipedia  - Cirrus Wikipedia NDJSON: "
+           << (cirrus.IsEmpty() ? "(not installed)" : cirrus.c_str()) << endl;
+      cout << "patents           - US patent Green Book: "
+           << (patents.IsEmpty() ? "(not installed)" : patents.c_str()) << endl;
+      cout << "Bundled recipes configure PEER/SIBLING structural-container fields," << endl
+           << "not ordinary term search fields; no reindexing is required." << endl;
+      cout << "An explicit INI/XML file path is also accepted (and may set other options)." << endl;
+      return 0;
+    }
+  if (!InjectTemplate.IsEmpty() && DBName.IsEmpty())
+    {
+      message_log(LOG_ERROR, "Specify -d <physical-index> when injecting a template");
+      return 1;
+    }
+  if (!InjectTemplate.IsEmpty() && ShowPeer)
+    {
+      message_log(LOG_ERROR, "Apply a template and inspect PEER in separate Iutil invocations");
+      return 1;
+    }
   if (DBName.IsEmpty()) {
     DBName = __IB_DefaultDbName;
     message_log (LOG_WARN, "No database name specified! Using default \"%s\"", DBName.c_str() );
@@ -536,7 +796,38 @@ int _Iutil_main(int argc, char **argv)
 
   pdb = (IDB *)vdb->GetIDB (1); // Get the IDB
   if (pdb == NULL)
-    return -1;
+    {
+      delete vdb;
+      return -1;
+    }
+
+  if (!InjectTemplate.IsEmpty())
+    {
+      if (!pdb->IsDbCompatible())
+        {
+          message_log(LOG_ERROR, "Database must be compatible before applying a template");
+          delete vdb;
+          return 1;
+        }
+      const STRING ini = pdb->ComposeDbFn(DbExtDbInfo);
+      // Snapshot the physical DFDT before closing the database. Validation is
+      // informational: even deliberately narrow recipes remain applicable.
+      std::vector<STRING> fieldNames;
+      if (const DFDT *dfdt = pdb->GetDfdt())
+        {
+          fieldNames.reserve(dfdt->GetTotalEntries());
+          for (size_t i = 1; i <= dfdt->GetTotalEntries(); ++i)
+            {
+              DFD dfd;
+              if (dfdt->GetEntry(i, &dfd))
+                fieldNames.push_back(dfd.GetFieldName());
+            }
+        }
+      // Close the existing IDB before directly replacing its configuration;
+      // otherwise its in-memory registry could overwrite the new policy.
+      delete vdb;
+      return ApplyManagedProfile(ini, InjectTemplate, InjectDefaults, fieldNames);
+    }
 
   if (ImportDb.GetLength())
     {
@@ -607,6 +898,31 @@ int _Iutil_main(int argc, char **argv)
     return 0;
   }
 
+  if (ShowPeer)
+    {
+      const std::vector<unsigned char>& eligible = pdb->GetPeerFieldEligibility();
+      std::vector<STRING> fieldNames;
+      fieldNames.reserve(eligible.size());
+      size_t selected = 0;
+      for (size_t i = 1; i <= eligible.size(); ++i)
+        {
+          DFD dfd;
+          if (!pdb->DfdtGetEntry(i, &dfd)) continue;
+          fieldNames.push_back(dfd.GetFieldName());
+          const bool yes = eligible[i - 1] != 0;
+          if (yes) ++selected;
+          cout << (yes ? "+ " : "- ") << dfd.GetFieldName() << endl;
+        }
+      cout << "PEER eligible fields: " << selected << "/" << eligible.size() << endl;
+      // IDB::ProfileGetString joins registry entries with the MagicSep byte.
+      STRLIST includes;
+      includes.Split('\001', pdb->ProfileGetString("PEER", "IncludeFields"));
+      WarnUnmatchedPeerIncludes(includes, fieldNames);
+      if (!eligible.empty() && selected == 0)
+        cerr << "Warning: no PEER fields are eligible; check template patterns with -vf." << endl;
+      delete vdb;
+      return 0;
+    }
   if (Optimize) {
     pdb->MergeIndexFiles();
   }

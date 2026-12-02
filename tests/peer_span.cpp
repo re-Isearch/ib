@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -207,6 +208,38 @@ static void randomized() {
       for (int dir : {-1,0,1}) compare(db,a,b,span,dir);
   }
 }
+// The dispatch MDT is persisted on disk. A fixed stem in CTest's shared
+// working directory survives later runs, so the first AddEntry returns 2.
+// Give each invocation an isolated temporary directory and clean it up.
+struct DispatchFixtureDirectory {
+  const std::filesystem::path previous = std::filesystem::current_path();
+  std::filesystem::path temporary;
+
+  DispatchFixtureDirectory()
+  {
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    for (unsigned attempt = 0; attempt < 100; ++attempt)
+      {
+        const auto candidate = std::filesystem::temp_directory_path() /
+          ("ib-peer-span-" + std::to_string(nonce) + "-" + std::to_string(attempt));
+        if (std::filesystem::create_directory(candidate))
+          {
+            temporary = candidate;
+            break;
+          }
+      }
+    require(!temporary.empty(), "create isolated PEER dispatch directory");
+    std::filesystem::current_path(temporary);
+  }
+
+  ~DispatchFixtureDirectory()
+  {
+    std::error_code ignored;
+    std::filesystem::current_path(previous, ignored);
+    if (!temporary.empty()) std::filesystem::remove_all(temporary, ignored);
+  }
+};
+
 struct SearchDatabase : Database {
   STRING stem="peer-dispatch";
   mutable MDT mdt;
@@ -218,6 +251,7 @@ struct SearchDatabase : Database {
   STRING ComposeDbFn(const CHR* ext) const override { return stem+ext; }
 };
 static void dispatch() {
+  DispatchFixtureDirectory fixture;
   SearchDatabase db; INDEX index(&db,db.stem+".inx");
   const auto run = [&](const Hits& left, const Hits& right, const char* token, bool expected) {
     auto a=operand(db,left), b=operand(db,right); auto op=parsed(token);
