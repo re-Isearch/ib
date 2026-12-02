@@ -117,8 +117,8 @@ static void WarnUnmatchedPeerIncludes(const STRLIST& includes,
       for (size_t i = 0; i < unmatched.size(); ++i)
         cerr << (i ? ", " : "") << unmatched[i];
       cerr << endl
-           << "Iutil [Warn]: Template may not suit this index; "
-              "applied as requested. Inspect with -show-peer." << endl;
+           << "Iutil [Warn]: This PEER policy may not suit the index. "
+              "Review inclusion patterns and -show-peer." << endl;
     }
 }
 
