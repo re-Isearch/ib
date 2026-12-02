@@ -22,6 +22,8 @@ struct Database : IDBOBJ
   std::map<std::string, STRING> Files;
   size_t Last = 0, PathLookups = 0, Contexts = 0;
   bool Debug = true;
+  bool UsePolicy = false;
+  std::vector<unsigned char> Eligibility;
   STRING Prefix;
   explicit Database(const char *prefix, size_t budget = sizeof(FC))
     : Cache(this, budget), Prefix(prefix) { }
@@ -51,7 +53,8 @@ struct Database : IDBOBJ
   std::unique_ptr<PEER_RESOLVER> CreatePeerResolver() override
   {
     ++Contexts;
-    return std::unique_ptr<PEER_RESOLVER>(new MAPPED_PEER_RESOLVER(*this,Cache,Last));
+    return std::unique_ptr<PEER_RESOLVER>(
+      new MAPPED_PEER_RESOLVER(*this,Cache,Last,UsePolicy ? &Eligibility : nullptr));
   }
 };
 
@@ -508,14 +511,87 @@ static void eligibleFields()
   {
     db.Last = 0;
     MAPPED_PEER_RESOLVER none(db,db.Cache,db.Last,&mask);
-    require(none.Resolve(FC(120,125)) == FC(120,125),
-            "empty eligible set cannot select an excluded container");
+    require(none.Resolve(FC(120,125)).IsEmpty(),
+            "empty eligible set must return no structural container");
+    require(none.Resolve(FC(120,125)).IsEmpty(),
+            "repeated empty eligible set must not fall back to the original hit");
+    require(none.GetStatistics().FieldTests == 0,
+            "empty eligible set skips all DFDT field checks");
+  }
+}
+
+static void filteredMissesAndCyclicOrder()
+{
+  using Hit = IRESULT::hit_type;
+  Database db("policy-filtered-misses");
+  db.Add("BODY",{FC(200,399)});
+  db.Add("META",{FC(0,199)});
+  db.Add("Z-OTHER",{FC(400,599)});
+
+  db.Eligibility.assign(db.Fields.GetTotalEntries(),0);
+  for (size_t i = 1; i <= db.Fields.GetTotalEntries(); ++i)
+    {
+      DFD dfd;
+      require(db.Fields.GetEntry(i,&dfd),"read DFDT entry for mask");
+      if (dfd.GetFieldName() == "BODY" || dfd.GetFieldName() == "Z-OTHER")
+        db.Eligibility[i-1] = 1;
+    }
+  db.UsePolicy = true;
+  for (size_t last = 0; last <= db.Fields.GetTotalEntries()+1; ++last)
+    {
+      db.Last = last;
+      auto resolver = db.CreatePeerResolver();
+      require(resolver->Resolve(FC(250,255)) == FC(200,399),
+              "compact field scan preserves cyclic lookup for eligible BODY");
+      require(resolver->Resolve(FC(450,455)) == FC(400,599),
+              "compact field scan wraps to eligible Z-OTHER");
+    }
+
+  // The excluded metadata header contains two terms at the exact same offset.
+  // A fallback to hit itself would incorrectly treat them as structural peers.
+  {
+    auto left = result(db,{Hit(10,12,1)});
+    auto right = result(db,{Hit(10,12,2)});
+    left.Peer(right);
+    require(left.GetTotalEntries() == 0,
+            "unbounded PEER must reject identical-offset hits outside eligible containers");
+  }
+  {
+    auto left = result(db,{Hit(10,12,1)});
+    auto right = result(db,{Hit(10,12,2)});
+    left.Peer(right,GPTYPE(0));
+    require(left.GetTotalEntries() == 0,
+            "bounded PEER must reject an excluded container even for overlapping hits");
+  }
+  {
+    auto left = result(db,{Hit(10,12,1)});
+    auto right = result(db,{Hit(20,22,2)});
+    left.AfterPeer(right);
+    require(left.GetTotalEntries() == 0,
+            "ordered PEER must reject hits in excluded metadata");
+  }
+  {
+    auto left = result(db,{Hit(250,255,1)});
+    auto right = result(db,{Hit(250,255,2)});
+    left.Peer(right);
+    require(left.GetTotalEntries() == 1,
+            "policy keeps matching hits within an eligible field");
+  }
+
+  db.UsePolicy = false;
+  {
+    db.Last = 0;
+    auto resolver = db.CreatePeerResolver();
+    require(resolver->Resolve(FC(700,705)) == FC(700,705),
+            "legacy PEER miss returns the original hit without restrictions");
+    require(resolver->Resolve(FC(700,705)) == FC(700,705),
+            "cached legacy PEER miss remains unchanged");
   }
 }
 
 int main(int argc, char **argv)
 {
   if (argc == 2 && std::string(argv[1]) == "--benchmark") { sparseFields(true); return 0; }
-  equivalence(); eligibleFields(); repeatedLookups(); searchWindows(); completeResolutions(); sparseFields(); lifetimes(); integration();
+  equivalence(); eligibleFields(); filteredMissesAndCyclicOrder(); repeatedLookups(); searchWindows(); completeResolutions(); sparseFields(); lifetimes(); integration();
   std::cout << "Prepared peer resolution, mapping reuse and lifetime regressions passed\n";
 }
