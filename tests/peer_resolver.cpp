@@ -537,6 +537,18 @@ static void filteredMissesAndCyclicOrder()
         db.Eligibility[i-1] = 1;
     }
   db.UsePolicy = true;
+  {
+    db.Last = 0;
+    auto resolver = db.CreatePeerResolver();
+    require(resolver->Resolve(FC(10,12)).IsEmpty(),
+            "a metadata hit without an eligible container resolves to empty FC");
+    require(resolver->Resolve(FC(10,12)).IsEmpty(),
+            "a cached metadata miss must also resolve to empty FC");
+    require(resolver->GetStatistics().ContainerResultHits == 1,
+            "the second policy miss exercises the complete-resolution cache");
+    require(resolver->GetStatistics().FieldTests == 2,
+            "only eligible fields are inspected on a metadata miss");
+  }
   for (size_t last = 0; last <= db.Fields.GetTotalEntries()+1; ++last)
     {
       db.Last = last;
