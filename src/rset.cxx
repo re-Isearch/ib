@@ -169,7 +169,8 @@ bool RSET::Read (PFILE fp)
     }
 
   UINT4 NewTotal = 0;
-  if (!::Read(&NewTotal, fp))
+  ::Read(&NewTotal, fp);
+  if (feof(fp) || ferror(fp))
     return false;
   Resize(NewTotal);
   if (MaxEntries < NewTotal || (NewTotal && Table == NULL))
