@@ -30,7 +30,12 @@ The bundled example recipes are
 [`conf/peer-uspat-greenbook.ini`](../conf/peer-uspat-greenbook.ini).
 They are starting points, not guarantees that every dump has identical field
 names. Check your actual schema with `Iutil -d WIKI -vf` and inspect the
-resulting eligible/excluded fields with `-show-peer`.
+resulting eligible/excluded fields with `-show-peer`. Both `-inject` and
+`-show-peer` report individual `IncludeFields` patterns that match no
+physical DFDT field. An intentional narrow policy is still applied; there
+is no arbitrary minimum eligible-field percentage. For example, applying
+the Cirrus recipe to a play or patent index may leave only `TITLE` eligible
+and report the unmatched Wikipedia-specific patterns.
 
 The command also accepts a local INI or XML file:
 
