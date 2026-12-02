@@ -53,6 +53,21 @@ This is the advantage of `SIBLING`: the original query stays readable as
 Boolean logic plus **one structural requirement**, while execution reuses
 the existing PEER operator and the per-index eligible-field policy.
 
+You can also write a **different, useful query** that keeps the two Boolean
+subexpressions as operands of one PEER:
+
+```text
+A B AND C D AND PEER
+```
+
+This means `(A AND B) PEER (C AND D)`. Each `AND` first requires its
+two terms in the **record** and carries both terms' hit coordinates
+forward; the final PEER needs at least one qualifying cross-group hit pair
+in an eligible container. The remaining hits need not all be in the same
+container. In contrast, the `SIBLING` rewrite above applies PEER
+successively to the **individual terms**, yielding a stronger structural
+constraint. These formulations are **not interchangeable**.
+
 The shorter `A B AND SIBLING` becomes `A B PEER`. In strict RPN,
 `A B AND C D AND SIBLING` **without the extra outer `AND`** is not
 the same compound query: two separate results remain on the stack, so the
