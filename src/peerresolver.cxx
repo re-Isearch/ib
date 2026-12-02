@@ -116,7 +116,6 @@ struct MAPPED_PEER_RESOLVER::STATE
     size_t Depth;
     INT FileNumber;
     STRING FileName;
-    bool Eligible = true;
     bool PathChecked = false, HasPath = false;
     SEARCH_WINDOW Window;
     std::vector<FC> Run;
@@ -134,6 +133,11 @@ struct MAPPED_PEER_RESOLVER::STATE
   FCACHE& Cache;
   size_t& LastPeerField;
   std::vector<FIELD> Descriptors;
+  // Zero-based DFDT indices in their original order, but only eligible fields.
+  std::vector<size_t> ActiveFields;
+  // Maps any original DFDT cursor to the next active slot (with wraparound).
+  std::vector<size_t> FirstActiveFrom;
+  bool Restricted;
   MultiMMapSession::SCOPED_MAPPINGS Mappings;
   MultiMMapSession::STATISTICS Before;
   PEER_RESOLVER_STATISTICS Statistics;
@@ -142,21 +146,34 @@ struct MAPPED_PEER_RESOLVER::STATE
   STATE(IDBOBJ& db, FCACHE& cache, size_t& last,
         const std::vector<unsigned char>* eligibleFields)
     : Db(db), Fields(db.GetDfdt()), Cache(cache), LastPeerField(last),
+      Restricted(eligibleFields != nullptr),
       Mappings(sizeof(void*) >= 8 ? cache.RetainMappings() : MultiMMapSession::SCOPED_MAPPINGS()),
       Before(cache.GetMappingStatistics()),
       Profile(db.GetDebugMode())
   {
     const size_t total = Fields ? Fields->GetTotalEntries() : 0;
     Descriptors.reserve(total);
+    ActiveFields.reserve(total);
     for (size_t i = 1; i <= total; ++i)
       {
         DFD dfd;
         Fields->GetEntry(i, &dfd);
         const STRING name = dfd.GetFieldName();
         Descriptors.push_back({name, name.Count(), dfd.GetFileNumber()});
-        if (eligibleFields)
-          Descriptors.back().Eligible =
-            i <= eligibleFields->size() && (*eligibleFields)[i - 1] != 0;
+        if (!Restricted || (i <= eligibleFields->size() && (*eligibleFields)[i - 1]))
+          ActiveFields.push_back(i - 1);
+      }
+    // Compute the starting slot once for each possible DFDT cursor.
+    // The scan still begins at LastPeerField and wraps in original field order.
+    if (Restricted && !ActiveFields.empty())
+      {
+        FirstActiveFrom.resize(total);
+        size_t next = ActiveFields.size();
+        for (size_t i = total; i-- > 0;)
+          {
+            if (next > 0 && ActiveFields[next - 1] == i) --next;
+            FirstActiveFrom[i] = next < ActiveFields.size() ? next : 0;
+          }
       }
   }
 
@@ -179,7 +196,8 @@ struct MAPPED_PEER_RESOLVER::STATE
   FC Resolve(const FC& hit)
   {
     const size_t total = Descriptors.size();
-    if (!total) return hit;
+    // With an active filter, a miss is no container, not the original hit.
+    if (ActiveFields.empty()) return Restricted ? FC() : hit;
     if (LastPeerField < 1 || LastPeerField > total)
       if ((LastPeerField = total / 3) < 1) LastPeerField = 1;
     const size_t start = LastPeerField - 1;
@@ -192,7 +210,7 @@ struct MAPPED_PEER_RESOLVER::STATE
       {
         if (Profile) ++Statistics.ContainerResultHits;
         LastPeerField = Previous.LastField;
-        return Previous.Found ? Previous.Peer : hit;
+        return Previous.Found ? Previous.Peer : (Restricted ? FC() : hit);
       }
 
     FC peer = hit;
@@ -200,11 +218,12 @@ struct MAPPED_PEER_RESOLVER::STATE
     size_t peerDepth = 0;
     bool first = true, haveDepth = false, reusable = true;
     SEARCH_WINDOW window;
-    for (size_t i = start; i < total + start; ++i)
+    size_t position = Restricted ? FirstActiveFrom[start] : start;
+    for (size_t i = 0; i < ActiveFields.size(); ++i)
       {
-        const size_t x = i % total;
+        const size_t x = ActiveFields[position];
+        if (++position == ActiveFields.size()) position = 0;
         FIELD& field = Descriptors[x];
-        if (!field.Eligible) continue;
         if (Profile) ++Statistics.FieldTests;
         if (field.Depth > 0 && peerDepth == 0) haveDepth = true;
         else if (haveDepth && field.Depth == 0) continue;
@@ -313,7 +332,7 @@ struct MAPPED_PEER_RESOLVER::STATE
     Previous.RangeRevision = Fields->GetFcRangeRevision();
     Previous.Found = !first;
     Previous.Reusable = reusable;
-    return peer;
+    return first && Restricted ? FC() : peer;
   }
 };
 
