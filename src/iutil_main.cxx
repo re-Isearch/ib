@@ -313,7 +313,8 @@ int _Iutil_main(int argc, char **argv)
       << " -inject (X)    // Apply named recipe or INI/XML file; overrides existing settings." << endl
       << " -inject-default (X) // Apply recipe as defaults; existing settings take priority." << endl
       << " -show-peer     // Show PEER-eligible container fields and unmatched include patterns." << endl
-      << "                // Covers PEER/PEERb/PEERa and SIBLING expressions rewritten to PEER." << endl
+      << "                // Covers PEER/PEERb/PEERa and supported SIBLING-to-PEER rewrites." << endl
+      << "                // Example Isearch RPN: A B AND C D AND AND SIBLING." << endl
       << "                // Bundled recipes do not change indexing or ordinary term matching." << endl
       << "                // Custom INI/XML recipes may set other options; see docs/PeerFieldPolicy.md." << endl
       << " -o (X)         // Document type specific option." << endl << endl
