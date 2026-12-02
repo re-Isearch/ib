@@ -3019,6 +3019,7 @@ OPOBJ *atomicIRSET::PeerMatches(const OPOBJ& Irset, peer_t compFunc,
                   entry.Hit = hit;
                   if (profile.Enabled) ++profile.PositionalHits;
                   entry.Container = ResolveContainer(hit); // was Parent->GetPeerFc(hit);
+                  if (entry.Container.IsEmpty()) continue; // Excluded from all eligible containers.
 
                   LeftHits.push_back(entry);
                 }
@@ -3197,6 +3198,7 @@ OPOBJ *atomicIRSET::PeerMatches(const OPOBJ& Irset, peer_t compFunc,
                 {
                   if (profile.Enabled) ++profile.PositionalHits;
                   const FC PeerFC = ResolveContainer(MyFc); // was Parent->GetPeerFc(MyFc);
+                  if (PeerFC.IsEmpty()) continue; // No eligible PEER container.
 
 		  for (const auto& fc : OtherHits)
                     {
