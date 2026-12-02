@@ -21,6 +21,48 @@ check*. For example `A B AND SIBLING` is rewritten into `A B PEER`.
 unsupported SIBLING expression forms remain unsupported. See the rewrite
 logic in `src/squery.cxx`.
 
+### Why SIBLING is useful for compound queries
+
+The interesting case is **a Boolean expression that has several terms or
+subexpressions**, where the entire expression must satisfy one structural
+relationship. The user can build the logic with familiar `AND` operators
+and then append one `SIBLING` rather than having to write a less transparent
+chain of `PEER` operators.
+
+For example, consider two conditions, `A AND B` and `C AND D`, that must
+hold in a common eligible structural container. The grouping is:
+
+```text
+((A AND B) AND (C AND D)) SIBLING
+```
+
+As a complete **RPN** expression (including the outer `AND` that combines
+the two subexpressions), this is:
+
+```text
+A B AND C D AND AND SIBLING
+```
+
+The query rewriter flattens the associative `AND` tree and emits:
+
+```text
+A B PEER C PEER D PEER
+```
+
+This is the advantage of `SIBLING`: the original query stays readable as
+Boolean logic plus **one structural requirement**, while execution reuses
+the existing PEER operator and the per-index eligible-field policy.
+
+The shorter `A B AND SIBLING` becomes `A B PEER`. In strict RPN,
+`A B AND C D AND SIBLING` **without the extra outer `AND`** is not
+the same compound query: two separate results remain on the stack, so the
+expression is malformed.
+
+The rewrite also handles certain `OR` and nested `PEER` expressions,
+while treating some completed operands as opaque and rejecting unsupported
+operator forms. `SIBLING` is therefore an expression-level rewrite, not
+an independently implemented binary proximity operator.
+
 **This is not a general field filter.** It does not remove terms from the
 index, change which fields are stored, or restrict ordinary term, `AND`,
 or `OR` searches. It only changes the candidate *containers* for relevant
