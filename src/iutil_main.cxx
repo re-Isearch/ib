@@ -70,13 +70,10 @@ static STRING FindManagedProfile(const STRING& requested)
 // An explicit policy can be intentionally narrow, so warn on individual
 // unmatched inclusion patterns rather than an arbitrary coverage percentage.
 // Reuse the resolver's actual exact/prefix/case-insensitive match semantics.
-static void WarnUnmatchedPeerIncludes(REGISTRY& effective,
+static void WarnUnmatchedPeerIncludes(const STRLIST& includes,
                                       const std::vector<STRING>& fieldNames)
 {
-  if (fieldNames.empty()) return;
-  STRLIST includes;
-  effective.ProfileGetString("PEER", "IncludeFields", &includes);
-  if (includes.IsEmpty()) return;
+  if (fieldNames.empty() || includes.IsEmpty()) return;
 
   STRLIST noExclusions;
   std::vector<std::string> unmatched;
@@ -229,7 +226,9 @@ static int ApplyManagedProfile(const STRING& ini, const STRING& requested,
     }
   cout << "Applied " << source << " to " << ini
        << (defaults ? " (defaults)" : " (overrides)") << endl;
-  WarnUnmatchedPeerIncludes(merged, fieldNames);
+  STRLIST includes;
+  merged.ProfileGetString("PEER", "IncludeFields", &includes);
+  WarnUnmatchedPeerIncludes(includes, fieldNames);
   return 0;
 }
 
@@ -893,16 +892,23 @@ int _Iutil_main(int argc, char **argv)
   if (ShowPeer)
     {
       const std::vector<unsigned char>& eligible = pdb->GetPeerFieldEligibility();
+      std::vector<STRING> fieldNames;
+      fieldNames.reserve(eligible.size());
       size_t selected = 0;
       for (size_t i = 1; i <= eligible.size(); ++i)
         {
           DFD dfd;
           if (!pdb->DfdtGetEntry(i, &dfd)) continue;
+          fieldNames.push_back(dfd.GetFieldName());
           const bool yes = eligible[i - 1] != 0;
           if (yes) ++selected;
           cout << (yes ? "+ " : "- ") << dfd.GetFieldName() << endl;
         }
       cout << "PEER eligible fields: " << selected << "/" << eligible.size() << endl;
+      // IDB::ProfileGetString joins registry entries with the MagicSep byte.
+      STRLIST includes;
+      includes.Split('\001', pdb->ProfileGetString("PEER", "IncludeFields"));
+      WarnUnmatchedPeerIncludes(includes, fieldNames);
       if (!eligible.empty() && selected == 0)
         cerr << "Warning: no PEER fields are eligible; check template patterns with -vf." << endl;
       delete vdb;
