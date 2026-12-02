@@ -5,6 +5,8 @@ and have at most `n` bytes between them. Both conditions apply to the same pair
 of hits. Plain `PEER` continues to have no distance bound.
 
 For positional proximity without a field-instance check, see [PROX](Proximity.md).
+For per-index selection of which structural fields may serve as PEER (and
+rewritten SIBLING) containers, see [PEER/SIBLING field policies](PeerFieldPolicy.md).
 
 | RPN operator | Relationship |
 | --- | --- |
