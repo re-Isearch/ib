@@ -1833,12 +1833,17 @@ const std::vector<unsigned char>& IDB::GetPeerFieldEligibility()
           MainRegistry->ProfileGetString("PEER", "ExcludeFields", &excludes);
         }
       PeerFieldEligibility.assign(total, 1);
+      PeerFieldPolicyRestricted = false;
       for (size_t i = 1; i <= total; ++i)
         {
           DFD dfd;
           if (MainDfdt->GetEntry(i, &dfd))
-            PeerFieldEligibility[i - 1] =
-              PeerFieldEligible(dfd.GetFieldName(), includes, excludes) ? 1 : 0;
+            {
+              const bool eligible = PeerFieldEligible(dfd.GetFieldName(),
+                                                     includes, excludes);
+              PeerFieldEligibility[i - 1] = eligible ? 1 : 0;
+              if (!eligible) PeerFieldPolicyRestricted = true;
+            }
         }
       PeerFieldEligibilityValid = true;
     }
@@ -1847,9 +1852,12 @@ const std::vector<unsigned char>& IDB::GetPeerFieldEligibility()
 
 std::unique_ptr<PEER_RESOLVER> IDB::CreatePeerResolver()
 {
+  const auto& eligible = GetPeerFieldEligibility();
+  // An all-eligible mask is equivalent to no policy: preserve the historical
+  // fallback to the hit itself when no structural field contains that hit.
   return std::unique_ptr<PEER_RESOLVER>(
       new MAPPED_PEER_RESOLVER(*this, *GetPeerFieldCache(), lastPeerField,
-                               &GetPeerFieldEligibility()));
+                               PeerFieldPolicyRestricted ? &eligible : nullptr));
 }
 
 
