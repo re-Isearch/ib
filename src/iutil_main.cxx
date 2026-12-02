@@ -308,13 +308,19 @@ int _Iutil_main(int argc, char **argv)
       << " -title (X)     // Set database title to (X)." << endl
       << " -copyright (X) // Set database copyright statement." << endl
       << " -comments (X)  // Set database comments statement." << endl
-      << " -inject (X)    // Apply INI/XML template (override existing settings)." << endl
-      << " -inject-default (X) // Apply INI/XML template as defaults." << endl
-      << " -list-templates // List bundled policy template names." << endl
-      << " -show-peer     // Show the effective PEER field eligibility." << endl
+      << " PEER/SIBLING structural-container field policies (not a general search-field filter):" << endl
+      << " -list-templates // List bundled Cirrus and patent PEER/SIBLING recipes." << endl
+      << " -inject (X)    // Apply named recipe or INI/XML file; overrides existing settings." << endl
+      << " -inject-default (X) // Apply recipe as defaults; existing settings take priority." << endl
+      << " -show-peer     // Show PEER-eligible container fields and unmatched include patterns." << endl
+      << "                // Covers PEER/PEERb/PEERa and SIBLING expressions rewritten to PEER." << endl
+      << "                // Bundled recipes do not change indexing or ordinary term matching." << endl
+      << "                // Custom INI/XML recipes may set other options; see docs/PeerFieldPolicy.md." << endl
       << " -o (X)         // Document type specific option." << endl << endl
       << "Example:  "<< argv[0] << " -d POETRY -del key1 key2 key3" << endl 
-      << "          "<< argv[0] << " -d LITERATURE -import POETRY" << endl << endl;
+      << "          "<< argv[0] << " -d LITERATURE -import POETRY" << endl
+      << "          "<< argv[0] << " -d WIKI -inject cirrus-wikipedia" << endl
+      << "          "<< argv[0] << " -d WIKI -show-peer" << endl << endl;
     return 0;
   } 
   STRLIST         DocTypeOptions;
@@ -735,7 +741,9 @@ int _Iutil_main(int argc, char **argv)
            << (cirrus.IsEmpty() ? "(not installed)" : cirrus.c_str()) << endl;
       cout << "patents           - US patent Green Book: "
            << (patents.IsEmpty() ? "(not installed)" : patents.c_str()) << endl;
-      cout << "An explicit INI/XML file path is also accepted." << endl;
+      cout << "Bundled recipes configure PEER/SIBLING structural-container fields," << endl
+           << "not ordinary term search fields; no reindexing is required." << endl;
+      cout << "An explicit INI/XML file path is also accepted (and may set other options)." << endl;
       return 0;
     }
   if (!InjectTemplate.IsEmpty() && DBName.IsEmpty())
