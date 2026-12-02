@@ -874,6 +874,7 @@ private:
   size_t      lastPeerField;
   std::vector<unsigned char> PeerFieldEligibility;
   bool        PeerFieldEligibilityValid = false;
+  bool        PeerFieldPolicyRestricted = false;
 
   //
 
