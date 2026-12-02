@@ -155,43 +155,48 @@ void RSET::SaveTable (const STRING& FileName) const
 
 bool RSET::Read (PFILE fp)
 {
-  TotalEntries = 0; 
+  TotalEntries = 0;
   LowScore  = MAXSCORE;
   HighScore = MINSCORE;
 
-  obj_t obj = getObjID (fp);
-  if (obj != objRSET)
+  // RESULT records now carry GPTYPE-width-tagged source offsets. Reject a
+  // legacy RSET header rather than silently accepting an incompatible cache.
+  obj_t obj = getObjID(fp);
+  if (obj != objRSETGP)
     {
-      // Not a RSET!
-      PushBackObjID (obj, fp);
+      PushBackObjID(obj, fp);
+      return false;
     }
-  else
-    {
-      // Is a RSET
-      UINT4 NewTotal;
-      ::Read(&NewTotal, fp);
-      Resize (NewTotal);
-      for (UINT4 i=0; i < NewTotal; i++)
-	{
-	  Table[i].Read(fp);
-	}
-      TotalEntries = NewTotal;
+
+  UINT4 NewTotal = 0;
+  if (!::Read(&NewTotal, fp))
+    return false;
+  Resize(NewTotal);
+  if (MaxEntries < NewTotal || (NewTotal && Table == NULL))
+    return false;
+  for (UINT4 i = 0; i < NewTotal; ++i)
+    if (!Table[i].Read(fp))
+      return false; // Do not publish a partially loaded result set.
+
 #ifdef PORTABLE
-      INT4 x;
-      ::Read(&x, fp);
-      HighScore = x / 10000.0;
-      ::Read(&x, fp);
-      LowScore = x /  10000.0;
+  INT4 x;
+  ::Read(&x, fp);
+  HighScore = x / 10000.0;
+  ::Read(&x, fp);
+  LowScore = x / 10000.0;
 #else
-      ::Read(&HighScore, fp);
-      ::Read(&LowScore, fp);
+  ::Read(&HighScore, fp);
+  ::Read(&LowScore, fp);
 #endif
-      UINT4 i4; ::Read(&i4, fp); HitTotal = i4;
-      UCHR x; ::Read(&x, fp); Sort = (enum SortBy)x;
-      ::Read(&Timestamp, fp);
-      ::Read(&i4, fp); TotalFound = i4;
-    }
-  return obj == objRSET;
+  UINT4 i4; ::Read(&i4, fp); HitTotal = i4;
+  UCHR x; ::Read(&x, fp); Sort = (enum SortBy)x;
+  ::Read(&Timestamp, fp);
+  ::Read(&i4, fp); TotalFound = i4;
+  if (feof(fp) || ferror(fp))
+    return false;
+
+  TotalEntries = NewTotal;
+  return true;
 }
 
 void RSET::Write (PFILE fp) const
@@ -199,7 +204,7 @@ void RSET::Write (PFILE fp) const
   size_t i;
 //INT4 *Offsets = new INT4[TotalEntries];
 
-  ::Write((CHR)objRSET, fp);
+  ::Write((CHR)objRSETGP, fp);
   ::Write((UINT4)TotalEntries, fp);
   for (i=0; i < TotalEntries; i++)
     {
