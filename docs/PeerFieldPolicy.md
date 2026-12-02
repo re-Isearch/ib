@@ -121,9 +121,9 @@ File: [`conf/peer-uspat-greenbook.ini`](../conf/peer-uspat-greenbook.ini).
 
 The recipe includes `PATN-TTL` (patent title) and the families
 `ABST-*`, `CLMS-*`, `DETD-*` and `DCLM-*` (abstract,
-claims and descriptive/dependent-claim areas). It excludes
-`UREF-*`, `OREF-*`, `FREF-*`, `LREP-*` and `DRWD-*`
-(reference, report and drawing-related fields).
+claims, detailed descriptions and related claim/abstract fields).
+It excludes `UREF-*`, `OREF-*`, `FREF-*`, `LREP-*` and
+`DRWD-*` (reference, report and drawing-related field families).
 
 These are examples of USPAT field-name families, not a universal patent
 schema. Use `Iutil -d PATENTS -vf` to see the actual names before
