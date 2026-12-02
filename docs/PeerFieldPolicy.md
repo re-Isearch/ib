@@ -60,6 +60,14 @@ ExcludeFields=metadata*,outgoing_link*
 The eligibility mask is compiled against the physical IDB's DFDT and reused
 during queries. It is rebuilt if the list of DFDT fields changes. There are
 no per-hit string comparisons and no reindexing or persistent cache files.
+Each resolver scans only eligible DFDT indices, maintaining the original
+cyclic search order from the last-field cursor.
+
+If a restrictive policy is active but no eligible field contains a hit,
+unqualified PEER resolves to an **empty container**. It cannot pair even two
+identical-offset hits inside an excluded metadata field. The optimized
+complete-resolution cache retains this miss behavior. When all DFDT fields
+remain eligible, the historical no-container fallback is unchanged.
 
 This applies to **unqualified structural container selection**. The
 `PEER:200` / `PEERa:200` / `PEERb:200` operators retain their separate
