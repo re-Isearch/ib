@@ -12,6 +12,7 @@ Description:   Command-line utility for Isearch databases
 #include <iostream>
 #include <iomanip>
 #include <string>
+#include <vector>
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -28,6 +29,7 @@ Description:   Command-line utility for Isearch databases
 # include <direct.h>
 #endif
 #include "registry.hxx"
+#include "peerresolver.hxx"
 
 
 #include "io.hxx"
@@ -65,7 +67,66 @@ static STRING FindManagedProfile(const STRING& requested)
   return NulString;
 }
 
-static int ApplyManagedProfile(const STRING& ini, const STRING& requested, bool defaults)
+// An explicit policy can be intentionally narrow, so warn on individual
+// unmatched inclusion patterns rather than an arbitrary coverage percentage.
+// Reuse the resolver's actual exact/prefix/case-insensitive match semantics.
+static void WarnUnmatchedPeerIncludes(REGISTRY& effective,
+                                      const std::vector<STRING>& fieldNames)
+{
+  if (fieldNames.empty()) return;
+  STRLIST includes;
+  effective.ProfileGetString("PEER", "IncludeFields", &includes);
+  if (includes.IsEmpty()) return;
+
+  STRLIST noExclusions;
+  std::vector<std::string> unmatched;
+  size_t checked = 0;
+  for (const STRLIST *p = includes.Next(); p != &includes; p = p->Next())
+    {
+      // INI lists are normally split by REGISTRY. XML imports can contain
+      // comma-delimited text; handle either representation the same way.
+      const std::string value(p->Value().c_str());
+      size_t from = 0;
+      while (from <= value.size())
+        {
+          const size_t comma = value.find(',', from);
+          std::string token = value.substr(from, comma - from);
+          const size_t first = token.find_first_not_of(" \t\r\n");
+          if (first != std::string::npos)
+            {
+              const size_t last = token.find_last_not_of(" \t\r\n");
+              token = token.substr(first, last - first + 1);
+              STRLIST single;
+              single.AddEntry(token.c_str());
+              ++checked;
+              bool matched = false;
+              for (const STRING& name : fieldNames)
+                if (PeerFieldEligible(name, single, noExclusions))
+                  {
+                    matched = true;
+                    break;
+                  }
+              if (!matched) unmatched.push_back(token);
+            }
+          if (comma == std::string::npos) break;
+          from = comma + 1;
+        }
+    }
+
+  if (!unmatched.empty())
+    {
+      cerr << "Iutil [Warn]: " << unmatched.size() << "/" << checked
+           << " PEER inclusion patterns match no DFDT fields: ";
+      for (size_t i = 0; i < unmatched.size(); ++i)
+        cerr << (i ? ", " : "") << unmatched[i];
+      cerr << endl
+           << "Iutil [Warn]: Template may not suit this index; "
+              "applied as requested. Inspect with -show-peer." << endl;
+    }
+}
+
+static int ApplyManagedProfile(const STRING& ini, const STRING& requested,
+                               bool defaults, const std::vector<STRING>& fieldNames)
 {
   const STRING source = FindManagedProfile(requested);
   if (source.IsEmpty())
@@ -168,6 +229,7 @@ static int ApplyManagedProfile(const STRING& ini, const STRING& requested, bool 
     }
   cout << "Applied " << source << " to " << ini
        << (defaults ? " (defaults)" : " (overrides)") << endl;
+  WarnUnmatchedPeerIncludes(merged, fieldNames);
   return 0;
 }
 
@@ -740,10 +802,23 @@ int _Iutil_main(int argc, char **argv)
           return 1;
         }
       const STRING ini = pdb->ComposeDbFn(DbExtDbInfo);
+      // Snapshot the physical DFDT before closing the database. Validation is
+      // informational: even deliberately narrow recipes remain applicable.
+      std::vector<STRING> fieldNames;
+      if (const DFDT *dfdt = pdb->GetDfdt())
+        {
+          fieldNames.reserve(dfdt->GetTotalEntries());
+          for (size_t i = 1; i <= dfdt->GetTotalEntries(); ++i)
+            {
+              DFD dfd;
+              if (dfdt->GetEntry(i, &dfd))
+                fieldNames.push_back(dfd.GetFieldName());
+            }
+        }
       // Close the existing IDB before directly replacing its configuration;
       // otherwise its in-memory registry could overwrite the new policy.
       delete vdb;
-      return ApplyManagedProfile(ini, InjectTemplate, InjectDefaults);
+      return ApplyManagedProfile(ini, InjectTemplate, InjectDefaults, fieldNames);
     }
 
   if (ImportDb.GetLength())
