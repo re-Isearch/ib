@@ -1055,6 +1055,14 @@ ib_common_includes(Idelete)
 target_link_libraries(Idelete PRIVATE ${COMMON_LINK_LIBS})
 ib_configure_executable(Idelete)
 
+# Always build the HIX inspector. In non-vector configurations Ihix.cxx
+# contains only a message-only no-op and links no Schmate symbols.
+add_executable(Ihix "${SRC_DIR}/Ihix.cxx")
+ib_common_includes(Ihix)
+target_link_libraries(Ihix PRIVATE ${COMMON_LINK_LIBS})
+ib_link_vector(Ihix PRIVATE)
+ib_configure_executable(Ihix)
+
 # -----------------------------------------------------------------------------
 # Utility executables
 # -----------------------------------------------------------------------------
@@ -1099,6 +1107,7 @@ install(
         Isearch
         Iutil
         Idelete
+        Ihix
         zpresent
         zsearch
         Iwatch
