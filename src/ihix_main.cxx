@@ -60,12 +60,13 @@ void usage(const char* program) {
         << "  --span N           Disambiguate sources with the same SID\n"
         << "  --list N           Show first N logical sources (default 12)\n"
         << "  --preview N        Max preview bytes (default 1024)\n"
-        << "  --raw              Print selected source bytes unmodified\n"
+        << "  --raw              Print source bytes after diagnostic metadata\n"
         << "  --help             Show this help\n\n"
         << "Read-only. Uses the IB peer-content bridge, not a local .txt file.\n"
         << "When SID is shared by overlapping fields, use --span or --label.\n"
         << "The initial inspector reads offset metadata; it does not load\n"
-        << "the HNSW graph or require an embedding model.\n";
+        << "the HNSW graph or require an embedding model.\n"
+        << "See docs/Ihix.md in the IB source tree for examples and limitations.\n";
 }
 
 uint64_t unsigned_number(const char* argument, const char* option) {
