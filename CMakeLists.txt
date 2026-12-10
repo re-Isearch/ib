@@ -1031,6 +1031,13 @@ if(IB_BUILD_SCORING_TESTS)
     ib_common_includes(float64_test)
     target_link_libraries(float64_test PRIVATE ibSearch ibDoc ibProcess ibIO)
     add_test(NAME float64 COMMAND float64_test)
+
+    if(BUILD_VECTOR_INDEX)
+        add_executable(ib_sentence_store_bridge_test tests/embedding_store_open.cpp)
+        ib_common_includes(ib_sentence_store_bridge_test)
+        target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibSearch)
+        add_test(NAME ib_sentence_store_bridge COMMAND ib_sentence_store_bridge_test)
+    endif()
 endif()
 
 add_subdirectory(doctype/plugins)
