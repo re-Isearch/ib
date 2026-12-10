@@ -900,6 +900,7 @@ add_library(ibApps
     ${SRC_DIR}/isearch_main.cxx
     ${SRC_DIR}/iutil_main.cxx
     ${SRC_DIR}/ibtest_main.cxx
+    ${SRC_DIR}/ihix_main.cxx
 )
 ib_common_includes(ibApps)
 target_link_libraries(ibApps PUBLIC ibUtils ibSearch ibDoc ibProcess)
@@ -968,6 +969,12 @@ endif()
 
 if(IB_BUILD_SCORING_TESTS)
     enable_testing()
+
+    # Path inference has no Schmate or IB runtime dependency.
+    add_executable(ihix_path_test tests/ihix_path.cpp)
+    target_include_directories(ihix_path_test PRIVATE "${SRC_DIR}")
+    add_test(NAME ihix_path COMMAND ihix_path_test)
+
     add_executable(source_match_test tests/source_match.cpp)
     target_include_directories(source_match_test PRIVATE "${SRC_DIR}")
     add_test(NAME source_match COMMAND source_match_test)
@@ -1030,6 +1037,20 @@ if(IB_BUILD_SCORING_TESTS)
     ib_common_includes(float64_test)
     target_link_libraries(float64_test PRIVATE ibSearch ibDoc ibProcess ibIO)
     add_test(NAME float64 COMMAND float64_test)
+
+    if(BUILD_VECTOR_INDEX)
+        add_executable(ib_sentence_store_bridge_test tests/embedding_store_open.cpp)
+        ib_common_includes(ib_sentence_store_bridge_test)
+        target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibSearch)
+        add_test(NAME ib_sentence_store_bridge COMMAND ib_sentence_store_bridge_test)
+
+        # Fixture is serialized using Schmate's actual UnifiedIndexMeta::save.
+        # The decoder reads only the prefix; it needs no embedder or graph.
+        add_executable(ihix_header_test tests/ihix_header.cpp)
+        ib_common_includes(ihix_header_test)
+        target_link_libraries(ihix_header_test PRIVATE ibSearch)
+        add_test(NAME ihix_header COMMAND ihix_header_test)
+    endif()
 endif()
 
 add_subdirectory(doctype/plugins)
@@ -1037,7 +1058,7 @@ add_subdirectory(doctype/plugins)
 # -----------------------------------------------------------------------------
 # Main executables
 # -----------------------------------------------------------------------------
-foreach(_ib_executable Iindex Isearch Iutil quarry)
+foreach(_ib_executable Iindex Isearch Iutil Ihix quarry)
     add_executable(
         ${_ib_executable}
         "${SRC_DIR}/${_ib_executable}.c"
@@ -1054,6 +1075,17 @@ add_executable(Idelete "${SRC_DIR}/Idelete.cxx")
 ib_common_includes(Idelete)
 target_link_libraries(Idelete PRIVATE ${COMMON_LINK_LIBS})
 ib_configure_executable(Idelete)
+
+# The reusable _Ihix_main implementation lives in ibApps. Both the
+# standalone Ihix wrapper and quarry dispatch call the same entry point.
+# Without VECTOR_INDEX the entry point is a message-only no-op.
+
+if(IB_BUILD_SCORING_TESTS AND NOT BUILD_VECTOR_INDEX)
+    add_test(NAME ihix_without_vector COMMAND $<TARGET_FILE:Ihix>)
+    add_test(NAME quarry_hix_without_vector COMMAND $<TARGET_FILE:quarry> hix)
+    set_tests_properties(ihix_without_vector quarry_hix_without_vector PROPERTIES
+        PASS_REGULAR_EXPRESSION "VECTOR_INDEX is disabled")
+endif()
 
 # -----------------------------------------------------------------------------
 # Utility executables
@@ -1099,6 +1131,7 @@ install(
         Isearch
         Iutil
         Idelete
+        Ihix
         zpresent
         zsearch
         Iwatch
