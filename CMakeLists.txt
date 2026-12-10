@@ -1043,6 +1043,13 @@ if(IB_BUILD_SCORING_TESTS)
         ib_common_includes(ib_sentence_store_bridge_test)
         target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibSearch)
         add_test(NAME ib_sentence_store_bridge COMMAND ib_sentence_store_bridge_test)
+
+        # Fixture is serialized using Schmate's actual UnifiedIndexMeta::save.
+        # The decoder reads only the prefix; it needs no embedder or graph.
+        add_executable(ihix_header_test tests/ihix_header.cpp)
+        ib_common_includes(ihix_header_test)
+        target_link_libraries(ihix_header_test PRIVATE ibSearch)
+        add_test(NAME ihix_header COMMAND ihix_header_test)
     endif()
 endif()
 
