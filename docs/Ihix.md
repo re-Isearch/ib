@@ -140,14 +140,41 @@ It validates the HIX magic and supported metadata version (`v2`);
 unknown enumerated values and truncated headers are rejected.
 
 **The `Index-side normalization` flag is not an embedding-norm measurement.**
-It describes whether Schmate's `UnifiedIndex` applies an additional
-L2-normalization pass when adding/searching vectors. For ordinary
-text embeddings, re-Isearch's `bert.cpp` already L2-normalizes each
-nonzero output vector in `bert_forward_batch()`, before it reaches
-Schmate. Consequently `Metric: IP` with `Index-side normalization: no`
-is expected and can still be cosine-equivalent on these unit vectors.
-Raw/pre-encoded vectors need not be normalized. The HIX header does
-not store or verify vector norms.
+It describes whether Schmate's `UnifiedIndex` applies its own
+L2-normalization pass when adding/searching vectors. The inspector
+also prints `Upstream vector norms: not recorded in HIX`: the
+serialized header cannot tell whether the embeddings that arrived at
+Schmate were already unit-normalized.
+
+Schmate supports **more than one embedding provider**:
+
+- **`SBertGGML` via re-Isearch's `bert.cpp`:** the current
+  `bert_forward_batch()` L2-normalizes each nonzero embedding before
+  returning it. For this path, `Metric: IP` and
+  `Index-side normalization: no` can still represent cosine-equivalent
+  similarity because the vectors were normalized upstream.
+- **`LlamaEmbedder` via `llama.cpp`:** Schmate's wrapper copies the
+  output of `llama_get_embeddings_seq()` (or
+  `llama_get_embeddings()`) without an explicit normalization pass.
+  Whether the upstream output is unit-length depends on the external
+  version, model, and embedding configuration. No universal guarantee
+  should be inferred.
+- **Pre-encoded or other externally supplied vectors:** normalization
+  belongs to the caller unless explicitly handled by the index.
+
+In the current `UnifiedIndex` implementation, **`Metric::Cosine`**
+enables Schmate's own normalization of both inserted and query
+vectors. **`Metric::IP`** does not: it preserves vector magnitudes,
+which may be intentional for true inner-product retrieval. The two
+metrics are equivalent only when the vectors compared have unit norms.
+Do not silently re-label an IP index as cosine, assume `llama.cpp`
+always normalizes, or change the normalization policy of an existing
+index without assessing whether it requires re-embedding and rebuilding.
+
+The HIX header stores the index-side flag but **not** upstream norms,
+embedder implementation/version, output pooling details, or a full
+normalization provenance record. A future compatibility check must
+treat those as separate concerns.
 
 **Model identifier is not a model checksum.** The header does not prove
 that a particular GGUF file has the same weights, tokenizer, pooling,
