@@ -15,7 +15,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
+#include <istream>
 #include <limits>
+#include <type_traits>
 #include <stdexcept>
 #include <string>
 
@@ -146,7 +149,7 @@ inline HixHeader read_hix_header(const std::string& path) {
             "Unsupported HIX metadata version " + std::to_string(result.version) +
             " (this inspector supports v2)");
 
-    char id[hnswlib::HFModelMap::MAX_MODEL_ID_LENGTH] = {};
+    char id[HFModelMap::MAX_MODEL_ID_LENGTH] = {};
     if (!in.read(id, sizeof(id)))
         throw std::runtime_error("Truncated HIX metadata at model identifier");
     const auto end = std::find(std::begin(id), std::end(id), '\0');
