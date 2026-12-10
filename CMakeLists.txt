@@ -1062,7 +1062,8 @@ ib_configure_executable(Idelete)
 
 if(IB_BUILD_SCORING_TESTS AND NOT BUILD_VECTOR_INDEX)
     add_test(NAME ihix_without_vector COMMAND $<TARGET_FILE:Ihix>)
-    set_tests_properties(ihix_without_vector PROPERTIES
+    add_test(NAME quarry_hix_without_vector COMMAND $<TARGET_FILE:quarry> hix)
+    set_tests_properties(ihix_without_vector quarry_hix_without_vector PROPERTIES
         PASS_REGULAR_EXPRESSION "VECTOR_INDEX is disabled")
 endif()
 
