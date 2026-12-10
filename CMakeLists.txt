@@ -900,6 +900,7 @@ add_library(ibApps
     ${SRC_DIR}/isearch_main.cxx
     ${SRC_DIR}/iutil_main.cxx
     ${SRC_DIR}/ibtest_main.cxx
+    ${SRC_DIR}/ihix_main.cxx
 )
 ib_common_includes(ibApps)
 target_link_libraries(ibApps PUBLIC ibUtils ibSearch ibDoc ibProcess)
@@ -1037,7 +1038,7 @@ add_subdirectory(doctype/plugins)
 # -----------------------------------------------------------------------------
 # Main executables
 # -----------------------------------------------------------------------------
-foreach(_ib_executable Iindex Isearch Iutil quarry)
+foreach(_ib_executable Iindex Isearch Iutil Ihix quarry)
     add_executable(
         ${_ib_executable}
         "${SRC_DIR}/${_ib_executable}.c"
@@ -1055,15 +1056,9 @@ ib_common_includes(Idelete)
 target_link_libraries(Idelete PRIVATE ${COMMON_LINK_LIBS})
 ib_configure_executable(Idelete)
 
-# Always build the HIX inspector. In non-vector configurations Ihix.cxx
-# contains only a message-only no-op and links no Schmate symbols.
-add_executable(Ihix "${SRC_DIR}/Ihix.cxx")
-if(BUILD_VECTOR_INDEX)
-    ib_common_includes(Ihix)
-    target_link_libraries(Ihix PRIVATE ${COMMON_LINK_LIBS})
-    ib_link_vector(Ihix PRIVATE)
-endif()
-ib_configure_executable(Ihix)
+# The reusable _Ihix_main implementation lives in ibApps. Both the
+# standalone Ihix wrapper and quarry dispatch call the same entry point.
+# Without VECTOR_INDEX the entry point is a message-only no-op.
 
 if(IB_BUILD_SCORING_TESTS AND NOT BUILD_VECTOR_INDEX)
     add_test(NAME ihix_without_vector COMMAND $<TARGET_FILE:Ihix>)
