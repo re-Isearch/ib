@@ -10,7 +10,7 @@
 
 #ifndef VECTOR_INDEX
 
-int _Ihix_main(int, char**) {
+extern "C" int _Ihix_main(int, char**) {
     std::cerr << "Ihix: VECTOR_INDEX is disabled in this IB/CoreQuarry build; "
                  "the HIX inspector is unavailable (no action taken).\n";
     return 0;
@@ -180,8 +180,10 @@ void print_escaped(const std::string& data, size_t limit) {
 
 } // namespace
 
-int _Ihix_main(int argc, char** argv) {
-    if (argc == 2 && std::string(argv[1]) == "--help") {
+extern "C" int _Ihix_main(int argc, char** argv) {
+    if (argc <= 1 ||
+        (argc == 2 && (std::string(argv[1]) == "--help" ||
+                       std::string(argv[1]) == "help"))) {
         usage(argv[0]);
         return 0;
     }
