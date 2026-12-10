@@ -11,7 +11,9 @@ replacement for `Isearch`.
 The same implementation is available through two entry points:
 
 ```sh
+Ihix <path/to/index.hix> [options]
 Ihix <IB-database> <path/to/index.hix> [options]
+quarry hix <path/to/index.hix> [options]
 quarry hix <IB-database> <path/to/index.hix> [options]
 ```
 
@@ -28,17 +30,22 @@ After indexing a database that contains a vector field, locate its
 ls /tmp/TEST/*.hix
 # One possible result: /tmp/TEST/TEST.006.hix
 
-# Summarize the matching offset sidecar.
-Ihix /tmp/TEST /tmp/TEST/TEST.006.hix
+# One-argument convenience form (recommended for conventional IB field HIX):
+# the existing /tmp/TEST/TEST.006 field backing file proves the naming.
+Ihix /tmp/TEST/TEST.006.hix
 
 # Inspect the IB source associated with one HNSW vector label.
-Ihix /tmp/TEST /tmp/TEST/TEST.006.hix --label 0
+Ihix /tmp/TEST/TEST.006.hix --label 0
 
 # Or select the same logical IB source by field coordinates.
 Ihix /tmp/TEST /tmp/TEST/TEST.006.hix --sid 59 --span 21003
 
 # The CoreQuarry subcommand is equivalent.
-quarry hix /tmp/TEST /tmp/TEST/TEST.006.hix --label 2
+quarry hix /tmp/TEST/TEST.006.hix --label 2
+
+# The explicit database + HIX form still works, including when
+# the field backing file is missing or the HIX has no field suffix:
+Ihix /tmp/TEST /tmp/TEST/TEST.006.hix --label 0
 ```
 
 The filename `TEST.006.hix` is an example, **not** a fixed naming rule
@@ -46,11 +53,42 @@ for all databases and fields. Use an actual `.hix` found alongside
 your database's index files. The corresponding `.obn` must exist
 under the same basename (`TEST.006.obn` in this example).
 
+### Automatic database inference
+
+For a single `.hix` argument, Ihix recognizes the IB field-name
+convention used by `IDB::ComposeDbFn(field_id)`. It removes the
+`.hix` extension and checks that the remaining name ends in a
+three-character field suffix: one decimal digit followed by two
+lowercase base-36 digits (`0-9`, `a-z`). The **extensionless field
+backing file must exist as a regular file** before the database is
+inferred.
+
+For example:
+
+```text
+/tmp/TEST/TEST.006.hix  -> supplied HNSW index
+/tmp/TEST/TEST.006      -> required field backing file
+/tmp/TEST/TEST          -> inferred IB database stem
+```
+
+IB also accepts `/tmp/TEST` for this conventional database layout.
+Ihix chooses the **explicit stem** `/tmp/TEST/TEST`, which also handles
+databases whose directory and basename differ. The inferred database
+is printed in the diagnostic output so this decision is visible.
+
+This is a convenience based on **file naming and presence**, not a
+guarantee that the HIX/OBN contents belong to that IB database.
+If the field suffix is absent/unrecognized, or the backing file is
+missing, use the two-positional-argument form and supply the database
+explicitly. Ihix does not silently derive the database from an
+arbitrary directory or guess which physical database owns a HIX.
+
 A typical listing is:
 
 ```text
 HIX: "/tmp/TEST/TEST.006.hix"
 OBN: "/tmp/TEST/TEST.006.obn"
+IB database (inferred): /tmp/TEST/TEST
 Entries: 14, logical sources (SID,span): 1
   sid=59 span=21003 chunks=14 first-label=0
 ```
@@ -74,8 +112,8 @@ field may be much longer.
 
 | Argument or option | Meaning |
 | --- | --- |
-| `<IB-database>` | Physical IB database to use when resolving source content (for example `/tmp/TEST`). The current inspector supports **one physical database**, not a virtual collection containing multiple physical databases. |
-| `<index.hix>` | Explicit path to the HNSW index file. The inspector derives the companion `.obn` path by replacing `.hix` with `.obn`. |
+| `<IB-database>` | Optional in the one-`.hix` form, otherwise required. Physical IB database to use when resolving source content (for example `/tmp/TEST` or `/tmp/TEST/TEST`). The current inspector supports **one physical database**, not a virtual collection containing multiple physical databases. |
+| `<index.hix>` | Path to the HNSW index file. When given as the first and only positional argument, the inspector infers the IB database from the recognized field suffix and existing extensionless backing file; otherwise use the explicit two-argument form. It derives the companion `.obn` path by replacing `.hix` with `.obn`. |
 | `--list N` | List up to `N` logical sources ordered by `(SID, span)`. Default: `12`. `--list 0` suppresses the listing. |
 | `--label N` | Find vector label `N` in the offset file, then retrieve the **complete IB field** associated with that label. |
 | `--sid N` | Retrieve an IB field by its source ID / global pointer. If multiple field spans have the same SID, the inspector requires `--span` or a label instead. |
@@ -197,6 +235,12 @@ and read-only `OffsetFile` interfaces.
 **“HIX is missing, empty, or unreadable”** — check the full `.hix`
 path. The inspector takes a *filename*, not a field name or database
 name by itself.
+
+**“Cannot infer an IB database”** — the one-argument form needs a
+recognized `.xyz.hix` field name and the matching extensionless
+`.xyz` backing file. Check both, or use
+`Ihix <IB-database> <index.hix>` explicitly. The field suffix uses
+a decimal first digit and lowercase base-36 trailing digits.
 
 **“Missing OBN sidecar”** — the exact same basename with extension
 `.obn` must exist. HIX alone is insufficient to map vector labels
