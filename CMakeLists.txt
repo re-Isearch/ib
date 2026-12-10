@@ -1058,10 +1058,18 @@ ib_configure_executable(Idelete)
 # Always build the HIX inspector. In non-vector configurations Ihix.cxx
 # contains only a message-only no-op and links no Schmate symbols.
 add_executable(Ihix "${SRC_DIR}/Ihix.cxx")
-ib_common_includes(Ihix)
-target_link_libraries(Ihix PRIVATE ${COMMON_LINK_LIBS})
-ib_link_vector(Ihix PRIVATE)
+if(BUILD_VECTOR_INDEX)
+    ib_common_includes(Ihix)
+    target_link_libraries(Ihix PRIVATE ${COMMON_LINK_LIBS})
+    ib_link_vector(Ihix PRIVATE)
+endif()
 ib_configure_executable(Ihix)
+
+if(IB_BUILD_SCORING_TESTS AND NOT BUILD_VECTOR_INDEX)
+    add_test(NAME ihix_without_vector COMMAND $<TARGET_FILE:Ihix>)
+    set_tests_properties(ihix_without_vector PROPERTIES
+        PASS_REGULAR_EXPRESSION "VECTOR_INDEX is disabled")
+endif()
 
 # -----------------------------------------------------------------------------
 # Utility executables
