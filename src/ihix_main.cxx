@@ -257,6 +257,7 @@ extern "C" int _Ihix_main(int argc, char** argv) {
                   << "  Dimension: " << header.dimension << '\n'
                   << "  Metric: " << ihix::hix_metric_name(header.metric) << '\n'
                   << "  Index-side normalization: " << (header.normalized ? "yes" : "no") << '\n'
+                  << "  Upstream vector norms: not recorded in HIX\n"
                   << "  Vector storage: "
                   << ihix::hix_storage_name(header.storage_type) << '\n'
                   << "  Quantization: "
