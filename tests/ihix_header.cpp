@@ -115,6 +115,21 @@ int main() {
                 "truncated metadata was accepted");
 
         write_meta(test.file);
+        // Reject unrecognized enum values and malformed serialized bools.
+        const size_t metric_offset = sizeof(uint32_t) + sizeof(uint8_t) +
+                                     HFModelMap::MAX_MODEL_ID_LENGTH;
+        change_byte(test.file, metric_offset, 127);
+        rejects([&] { (void)ihix::read_hix_header(test.file.string()); },
+                "unknown metric enum was accepted");
+
+        write_meta(test.file);
+        const size_t normalize_offset = metric_offset +
+                                        sizeof(hnswlib::Metric) + sizeof(size_t);
+        change_byte(test.file, normalize_offset, 2);
+        rejects([&] { (void)ihix::read_hix_header(test.file.string()); },
+                "invalid bool representation was accepted");
+
+        write_meta(test.file);
         {
             std::fstream stream(test.file, std::ios::binary |
                                            std::ios::in | std::ios::out);
