@@ -25,6 +25,7 @@ extern "C" int _Ihix_main(int, char**) {
 #include "SentenceStore.hpp"
 #include "OffsetFile.hpp"
 #include "ihix_path.hxx"
+#include "ihix_header.hxx"
 
 #include <algorithm>
 #include <cstdint>
@@ -45,6 +46,7 @@ struct Options {
     std::string database;
     std::filesystem::path hix;
     bool inferred_database = false;
+    bool header_only = false;
     std::optional<size_t> label;
     std::optional<int64_t> sid;
     std::optional<uint32_t> span;
@@ -66,11 +68,12 @@ void usage(const char* program) {
         << "  --list N           Show first N logical sources (default 12)\n"
         << "  --preview N        Max preview bytes (default 1024)\n"
         << "  --raw              Print source bytes after diagnostic metadata\n"
+        << "  --header-only      Inspect HIX metadata without OBN or IB database\n"
         << "  --help             Show this help\n\n"
         << "Read-only. Uses the IB peer-content bridge, not a local .txt file.\n"
         << "When SID is shared by overlapping fields, use --span or --label.\n"
-        << "The initial inspector reads offset metadata; it does not load\n"
-        << "the HNSW graph or require an embedding model.\n"
+        << "HIX v2 metadata and offset entries are read-only; the\n"
+        << "HNSW graph and embedding model are not loaded.\n"
         << "See docs/Ihix.md in the IB source tree for examples and limitations.\n";
 }
 
@@ -111,8 +114,6 @@ Options parse_options(int argc, char** argv) {
     const std::filesystem::path first(argv[1]);
     if (first.extension() == ".hix") {
         options.hix = first;
-        options.database = ihix::infer_database(first).string();
-        options.inferred_database = true;
         first_option = 2;
     } else {
         if (argc < 3 || argv[1][0] == '-' || argv[2][0] == '-')
@@ -133,6 +134,13 @@ Options parse_options(int argc, char** argv) {
             options.raw = true;
             continue;
         }
+        if (arg == "--header-only") {
+            options.header_only = true;
+            continue;
+        }
+        if (arg != "--label" && arg != "--sid" && arg != "--span" &&
+            arg != "--list" && arg != "--preview")
+            throw std::invalid_argument("Unknown option " + arg);
         if (i + 1 == argc)
             throw std::invalid_argument("Missing value for " + arg);
         const char* value = argv[++i];
@@ -154,6 +162,14 @@ Options parse_options(int argc, char** argv) {
         }
     }
 
+    if (options.header_only &&
+        (options.label || options.sid || options.span || options.raw))
+        throw std::invalid_argument(
+            "--header-only cannot be combined with source-selection options");
+    if (first.extension() == ".hix" && !options.header_only) {
+        options.database = ihix::infer_database(first).string();
+        options.inferred_database = true;
+    }
     if (options.label && options.sid)
         throw std::invalid_argument("Choose --label or --sid, not both");
     if (options.span && !options.sid)
@@ -224,6 +240,45 @@ extern "C" int _Ihix_main(int argc, char** argv) {
             throw std::runtime_error("HIX is missing, empty, or unreadable: " +
                                      opt.hix.string());
 
+        // Read only the versioned metadata prefix, without allocating an
+        // HNSW graph or resolving/loading an embedding model.
+        const auto header = ihix::read_hix_header(opt.hix.string());
+        std::cout << "HIX: " << opt.hix << '\n'
+                  << "Header: Schmate HIX v"
+                  << static_cast<unsigned>(header.version)
+                  << " (metadata only)\n"
+                  << "  Model identifier: "
+                  << (header.identifier.empty()
+                          ? std::string("(empty)")
+                          : ihix::escaped_header_identifier(header.identifier));
+        if (!header.identifier_terminated)
+            std::cout << " (64-byte field without NUL terminator)";
+        std::cout << '\n'
+                  << "  Dimension: " << header.dimension << '\n'
+                  << "  Metric: " << ihix::hix_metric_name(header.metric) << '\n'
+                  << "  Normalize: " << (header.normalized ? "yes" : "no") << '\n'
+                  << "  Vector storage: "
+                  << ihix::hix_storage_name(header.storage_type) << '\n'
+                  << "  Quantization: "
+                  << ihix::hix_quantization_name(header.quantization) << '\n'
+                  << "  Optimization mode: "
+                  << ihix::hix_bin_mode_name(header.bin_mode) << '\n'
+                  << "  Quantizer fitted: "
+                  << (header.quantizer_fitted ? "yes" : "no") << '\n'
+                  << "  Rescoring: " << (header.rescoring ? "yes" : "no") << '\n'
+                  << "  Matryoshka dimension: ";
+        if (header.matryoshka_dim)
+            std::cout << header.matryoshka_dim << '\n';
+        else
+            std::cout << "full (0)\n";
+        std::cout << "  Graph M: " << header.M
+                  << ", ef_construction: " << header.ef_construction
+                  << ", ef_search: " << header.ef_search << '\n'
+                  << "  Saved capacity: " << header.max_elements << '\n';
+
+        if (opt.header_only)
+            return 0;
+
         fs::path offsets_path = opt.hix;
         offsets_path.replace_extension(".obn");
         if (!fs::is_regular_file(offsets_path, ec) || ec)
@@ -239,8 +294,7 @@ extern "C" int _Ihix_main(int argc, char** argv) {
             ++labels;
         });
 
-        std::cout << "HIX: " << opt.hix << '\n'
-                  << "OBN: " << offsets_path << '\n';
+        std::cout << "OBN: " << offsets_path << '\n';
         if (opt.inferred_database)
             std::cout << "IB database (inferred): " << opt.database << '\n';
         std::cout << "Entries: " << labels << ", logical sources (SID,span): "
