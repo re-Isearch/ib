@@ -21,8 +21,8 @@ int main(int, char**) {
 #include "vidb.hxx"
 #include "idbobj.hxx"
 
-#include "OffsetFile.hpp"
 #include "SentenceStore.hpp"
+#include "OffsetFile.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -287,13 +287,18 @@ int main(int argc, char** argv) {
                   << " chunk-labels=" << chunks.size()
                   << " bytes=" << content.size() << '\n';
 
-        STRING field;
-        const FC peer = idb->GetPeerFc(
-            FC(key.first, key.first + key.second), &field);
-        if (!field.IsEmpty()) {
-            std::cout << "IB peer field: " << field.c_str()
-                      << " [" << peer.GetFieldStart()
-                      << "," << peer.GetFieldEnd() << "]\n";
+        // IB's peer lookup is diagnostic; overlapping fields need not
+        // yield a unique or authoritative field name here.
+        if (key.first >= 0 &&
+            key.first <= std::numeric_limits<int64_t>::max() - key.second) {
+            STRING field;
+            const FC peer = idb->GetPeerFc(
+                FC(key.first, key.first + key.second), &field);
+            if (!field.IsEmpty()) {
+                std::cout << "IB peer field: " << field.c_str()
+                          << " [" << peer.GetFieldStart()
+                          << "," << peer.GetFieldEnd() << "]\n";
+            }
         }
 
         if (opt.raw) {
