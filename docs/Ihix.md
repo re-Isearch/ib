@@ -37,6 +37,10 @@ Ihix /tmp/TEST/TEST.006.hix
 # Inspect the IB source associated with one HNSW vector label.
 Ihix /tmp/TEST/TEST.006.hix --label 0
 
+# Read the versioned HIX header only. Does not require the field
+# backing file, OBN sidecar, or even an openable IB database.
+Ihix /tmp/TEST/TEST.006.hix --header-only
+
 # Or select the same logical IB source by field coordinates.
 Ihix /tmp/TEST /tmp/TEST/TEST.006.hix --sid 59 --span 21003
 
@@ -76,6 +80,10 @@ Ihix chooses the **explicit stem** `/tmp/TEST/TEST`, which also handles
 databases whose directory and basename differ. The inferred database
 is printed in the diagnostic output so this decision is visible.
 
+**Exception: `--header-only` skips database inference entirely.**
+It needs only the supplied HIX and can inspect a metadata prefix even
+when the extensionless field backing file and `.obn` are missing.
+
 This is a convenience based on **file naming and presence**, not a
 guarantee that the HIX/OBN contents belong to that IB database.
 If the field suffix is absent/unrecognized, or the backing file is
@@ -108,23 +116,60 @@ Content: The special-field searches ...
 The default content preview is limited to 1024 bytes; the actual
 field may be much longer.
 
+## Inspect the saved HIX header
+
+Every normal `Ihix` invocation now reads and reports the **versioned
+Schmate HIX metadata prefix** before listing `.obn` entries. To inspect
+only that prefix:
+
+```sh
+Ihix /tmp/TEST/TEST.006.hix --header-only
+quarry hix /tmp/TEST/TEST.006.hix --header-only
+```
+
+These forms require **only the HIX file**, not a database argument,
+extensionless field file, `.obn` sidecar, or embedding model. They do
+not open IB or load any HNSW graph.
+
+The output includes the stored model identifier, full embedding
+dimension, distance metric, normalization flag, **vector storage
+type**, quantization mode, optimization mode, whether a quantizer
+was fitted, rescoring, the Matryoshka dimension, and the saved
+`M`, `ef_construction`, `ef_search`, and maximum element capacity.
+It validates the HIX magic and supported metadata version (`v2`);
+unknown enumerated values and truncated headers are rejected.
+
+**Model identifier is not a model checksum.** The header does not prove
+that a particular GGUF file has the same weights, tokenizer, pooling,
+or preprocessing profile used to create the vectors. Also, `INT8`
+vector storage with `NONE` quantization and `pass` optimization
+can be a legitimate pass-through configuration. Model-weight
+quantization and vector storage are separate concepts. This output
+is diagnostic metadata, **not yet a compatibility certification**.
+
+The saved capacity is the capacity recorded when the HIX was written;
+it is not a count of the graph's live, deleted, or currently usable
+vectors. This initial inspector reads no HNSW graph payload.
+
 ## Arguments and options
 
 | Argument or option | Meaning |
 | --- | --- |
 | `<IB-database>` | Optional in the one-`.hix` form, otherwise required. Physical IB database to use when resolving source content (for example `/tmp/TEST` or `/tmp/TEST/TEST`). The current inspector supports **one physical database**, not a virtual collection containing multiple physical databases. |
-| `<index.hix>` | Path to the HNSW index file. When given as the first and only positional argument, the inspector infers the IB database from the recognized field suffix and existing extensionless backing file; otherwise use the explicit two-argument form. It derives the companion `.obn` path by replacing `.hix` with `.obn`. |
+| `<index.hix>` | Path to the HNSW index file. For normal offset/source inspection, the one-positional-argument form infers the IB database from the recognized field suffix and existing extensionless backing file; otherwise supply the database explicitly. `--header-only` needs no database inference or sidecars. |
 | `--list N` | List up to `N` logical sources ordered by `(SID, span)`. Default: `12`. `--list 0` suppresses the listing. |
 | `--label N` | Find vector label `N` in the offset file, then retrieve the **complete IB field** associated with that label. |
 | `--sid N` | Retrieve an IB field by its source ID / global pointer. If multiple field spans have the same SID, the inspector requires `--span` or a label instead. |
 | `--span N` | The field span recorded in the offset entry. Only valid together with `--sid`. |
 | `--preview N` | Limit the printed content preview to `N` bytes. Default: `1024`. Nonprinting bytes are shown with escapes where supported. |
 | `--raw` | Write the **entire selected field** without content escaping or truncation, **after the normal diagnostic lines**. Requires `--label` or `--sid`. |
+| `--header-only` | Read the v2 HIX metadata prefix only. Does not require the field backing file, `.obn`, or IB database. Cannot be combined with `--label`, `--sid`, `--span`, or `--raw`. |
 | `--help` | Print concise command-line help; `quarry hix help` is also supported. |
 
 `--label` and `--sid` are alternative selection methods; they cannot
-be combined. If neither is specified, the inspector only lists metadata
-and does **not** open IB to retrieve a field.
+be combined. If neither is specified, the inspector reports HIX header
+metadata and `.obn` source mappings and does **not** open IB to
+retrieve a field. With `--header-only`, it reports only HIX metadata.
 
 **Caution for `--raw`:** its bytes are emitted to standard output
 *after* the `HIX`, `OBN`, `Entries`, `Selected`, and possible
@@ -186,9 +231,11 @@ be presented as one coherent passage in `Isearch`.
 
 The current inspector intentionally does only a few things:
 
-1. Verify that the supplied `.hix` path names a nonempty regular file.
-2. Open the corresponding `.obn` **read-only**, validate its offset
-   format, and enumerate populated offset entries.
+1. Verify that the supplied `.hix` path names a nonempty regular file
+   and decode the **v2 metadata header** without loading a graph.
+2. Unless `--header-only` was requested, open the corresponding `.obn`
+   **read-only**, validate its offset format, and enumerate populated
+   offset entries.
 3. If a source is selected, open the specified IB database for searching,
    pass its database context to the `SentenceStore` bridge, and fetch
    the complete field.
@@ -196,10 +243,10 @@ The current inspector intentionally does only a few things:
    Overlapping IB structures can make a peer-field name ambiguous.
 
 It **does not** load or parse the HNSW graph, verify that each label
-actually exists in the HIX, inspect vectors, check model identity or
-embedding dimensions, or perform semantic search. It requires no
-embedding model and does not create a `sentences.txt`: IB remains
-the source-of-truth for field content.
+actually exists in the HIX, decode vectors, verify a model's weights
+or tokenizer, or perform semantic search. It requires no embedding
+model and does not create a `sentences.txt`: IB remains the
+source-of-truth for field content.
 
 The current implementation does **not** prove that an arbitrary
 `.hix`/`.obn` pair belongs to the supplied IB database. Use the
@@ -231,6 +278,13 @@ compatible Schmate build, including the `SentenceStore::get_source()`
 and read-only `OffsetFile` interfaces.
 
 ## Troubleshooting
+
+**“Unsupported HIX metadata version” or “Invalid HIX magic”** —
+the file does not use the supported Schmate HIX v2 metadata format.
+The inspector does not attempt migration or a best-effort graph load.
+
+**“Truncated HIX metadata”** — the versioned prefix is incomplete.
+This can be diagnosed using `--header-only` without any IB sidecars.
 
 **“HIX is missing, empty, or unreadable”** — check the full `.hix`
 path. The inspector takes a *filename*, not a field name or database
