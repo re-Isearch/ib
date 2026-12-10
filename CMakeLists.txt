@@ -969,6 +969,12 @@ endif()
 
 if(IB_BUILD_SCORING_TESTS)
     enable_testing()
+
+    # Path inference has no Schmate or IB runtime dependency.
+    add_executable(ihix_path_test tests/ihix_path.cpp)
+    target_include_directories(ihix_path_test PRIVATE "${SRC_DIR}")
+    add_test(NAME ihix_path COMMAND ihix_path_test)
+
     add_executable(source_match_test tests/source_match.cpp)
     target_include_directories(source_match_test PRIVATE "${SRC_DIR}")
     add_test(NAME source_match COMMAND source_match_test)
