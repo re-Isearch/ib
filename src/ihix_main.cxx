@@ -24,6 +24,7 @@ extern "C" int _Ihix_main(int, char**) {
 
 #include "SentenceStore.hpp"
 #include "OffsetFile.hpp"
+#include "ihix_path.hxx"
 
 #include <algorithm>
 #include <cstdint>
@@ -43,6 +44,7 @@ namespace {
 struct Options {
     std::string database;
     std::filesystem::path hix;
+    bool inferred_database = false;
     std::optional<size_t> label;
     std::optional<int64_t> sid;
     std::optional<uint32_t> span;
@@ -54,7 +56,10 @@ struct Options {
 void usage(const char* program) {
     std::cerr
         << "Usage: " << program << " <IB-database> <index.hix> [options]\n"
-        << "Inspect Schmate HIX/OBN metadata and fetch a source from IB.\n\n"
+        << "       " << program << " <index.hix> [options]\n"
+        << "Inspect Schmate HIX/OBN metadata and fetch a source from IB.\n"
+        << "One-argument form infers the database when the matching IB\n"
+        << "field backing file (e.g. TEST.006) exists.\n\n"
         << "  --label N          Retrieve the logical source for vector label N\n"
         << "  --sid N            Retrieve source by IB GP (SID)\n"
         << "  --span N           Disambiguate sources with the same SID\n"
@@ -99,15 +104,28 @@ size_t size_number(const char* argument, const char* option) {
 }
 
 Options parse_options(int argc, char** argv) {
-    if (argc < 3)
-        throw std::invalid_argument("Expected an IB database and an HIX path");
+    if (argc < 2)
+        throw std::invalid_argument("Expected an HIX path");
     Options options;
-    options.database = argv[1];
-    options.hix = argv[2];
+    int first_option = 0;
+    const std::filesystem::path first(argv[1]);
+    if (first.extension() == ".hix") {
+        options.hix = first;
+        options.database = ihix::infer_database(first).string();
+        options.inferred_database = true;
+        first_option = 2;
+    } else {
+        if (argc < 3 || argv[1][0] == '-' || argv[2][0] == '-')
+            throw std::invalid_argument(
+                "Expected <IB-database> <index.hix>, or <index.hix>");
+        options.database = argv[1];
+        options.hix = argv[2];
+        first_option = 3;
+    }
     if (options.hix.extension() != ".hix")
         throw std::invalid_argument("Expected a .hix file path");
 
-    for (int i = 3; i < argc; ++i) {
+    for (int i = first_option; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--help")
             throw std::invalid_argument("Help requested");
@@ -222,8 +240,10 @@ extern "C" int _Ihix_main(int argc, char** argv) {
         });
 
         std::cout << "HIX: " << opt.hix << '\n'
-                  << "OBN: " << offsets_path << '\n'
-                  << "Entries: " << labels << ", logical sources (SID,span): "
+                  << "OBN: " << offsets_path << '\n';
+        if (opt.inferred_database)
+            std::cout << "IB database (inferred): " << opt.database << '\n';
+        std::cout << "Entries: " << labels << ", logical sources (SID,span): "
                   << sources.size() << '\n';
 
         size_t displayed = 0;
