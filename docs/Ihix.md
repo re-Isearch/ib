@@ -139,6 +139,16 @@ was fitted, rescoring, the Matryoshka dimension, and the saved
 It validates the HIX magic and supported metadata version (`v2`);
 unknown enumerated values and truncated headers are rejected.
 
+**The `Index-side normalization` flag is not an embedding-norm measurement.**
+It describes whether Schmate's `UnifiedIndex` applies an additional
+L2-normalization pass when adding/searching vectors. For ordinary
+text embeddings, re-Isearch's `bert.cpp` already L2-normalizes each
+nonzero output vector in `bert_forward_batch()`, before it reaches
+Schmate. Consequently `Metric: IP` with `Index-side normalization: no`
+is expected and can still be cosine-equivalent on these unit vectors.
+Raw/pre-encoded vectors need not be normalized. The HIX header does
+not store or verify vector norms.
+
 **Model identifier is not a model checksum.** The header does not prove
 that a particular GGUF file has the same weights, tokenizer, pooling,
 or preprocessing profile used to create the vectors. Also, `INT8`
