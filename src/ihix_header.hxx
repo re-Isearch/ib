@@ -101,7 +101,7 @@ inline std::string hix_bin_mode_name(hnswlib::OptBinMode mode) {
         case B::CENTROID:        return "centroid";
         case B::ROTATIONAL:      return "rotational";
         case B::RABITQ:          return "RaBitQ";
-        case B::RABITQ_EXTENDED: return "RaBitQ-Ex";
+        case B::RESIDUAL_BIN_EXTENDED: return "ResidualBinEx";
     }
     throw std::runtime_error("Unrecognized HIX optimization mode");
 }
