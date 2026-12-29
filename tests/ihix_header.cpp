@@ -41,7 +41,8 @@ struct TemporaryHix {
     }
 };
 
-void write_meta(const fs::path& path) {
+void write_meta(const fs::path& path,
+                hnswlib::OptBinMode mode=hnswlib::OptBinMode::PASS) {
     hnswlib::UnifiedIndexMeta meta;
     meta.setIdentifer("all-MiniLM-L6-v2");
     meta.dim_ = 384;
@@ -50,7 +51,7 @@ void write_meta(const fs::path& path) {
     meta.enable_rescoring_ = false;
     meta.storage_type_ = hnswlib::StorageType::INT8;
     meta.quantization_ = hnswlib::QuantMode::NONE;
-    meta.bin_mode_ = hnswlib::OptBinMode::PASS;
+    meta.bin_mode_ = mode;
     meta.quantizer_fitted_ = true;
     meta.matryoshka_dim_ = 256;
     meta.M_ = 16;
@@ -79,7 +80,7 @@ int main() {
         write_meta(test.file);
         {
             const auto header = ihix::read_hix_header(test.file.string());
-            require(header.version == 2, "wrong HIX header version");
+            require(header.version == 4, "expected current Schmate HIX v4 serializer");
             require(header.identifier == "all-MiniLM-L6-v2", "wrong model identifier");
             require(header.identifier_terminated, "model identifier not terminated");
             require(header.dimension == 384, "wrong embedding dimension");
@@ -98,6 +99,38 @@ int main() {
                     "storage name differs");
         }
 
+        // The metadata prefix is identical across v2-v4, but optimization
+        // IDs are version-specific. The current real serializer supplies
+        // every field; patch only the version byte to exercise historical
+        // prefixes (never convert a graph by editing its version).
+        struct ModeCase { uint8_t version; int id; const char* name; };
+        const ModeCase modes[] = {
+            {2,0,"pass"}, {2,5,"RaBitQ (legacy residual-binary)"},
+            {2,6,"RaBitQEx (legacy residual-binary extended)"},
+            {3,5,"RaBitQ (legacy residual-binary)"},
+            {3,6,"RaBitQEx (legacy residual-binary extended)"}, {3,7,"RaBitQ"},
+            {4,0,"pass"}, {4,1,"standard"}, {4,2,"better"}, {4,3,"centroid"},
+            {4,4,"rotational"}, {4,5,"RaBitQ"}, {4,6,"ResidualBin"},
+            {4,7,"ResidualBinEx"}, {4,8,"RaBitQCentroid"}, {4,9,"RaBitQEx"}
+        };
+        for (const auto& fixture : modes) {
+            write_meta(test.file,static_cast<hnswlib::OptBinMode>(fixture.id));
+            change_byte(test.file,4,fixture.version);
+            const auto header=ihix::read_hix_header(test.file.string());
+            require(header.version==fixture.version &&
+                    static_cast<int>(header.bin_mode)==fixture.id &&
+                    ihix::hix_bin_mode_name(header.bin_mode,header.version)==fixture.name &&
+                    header.dimension==384 && header.max_elements==1024,
+                    "version-specific optimization mode/prefix mismatch");
+        }
+        for (const ModeCase fixture : {ModeCase{2,7,""},ModeCase{3,8,""},
+                                       ModeCase{4,10,""},ModeCase{4,-1,""}}) {
+            write_meta(test.file,static_cast<hnswlib::OptBinMode>(fixture.id));
+            change_byte(test.file,4,fixture.version);
+            rejects([&] { (void)ihix::read_hix_header(test.file.string()); },
+                    "unknown optimization ID accepted for version");
+        }
+
         // Header-only test: the fixture has no HNSW payload whatsoever.
         // This is intentional; the inspector never attempts a graph load.
         change_byte(test.file, 0, 0);
@@ -105,9 +138,14 @@ int main() {
                 "damaged magic was accepted");
 
         write_meta(test.file);
-        change_byte(test.file, 4, 3); // Metadata version
+        change_byte(test.file, 4, 5); // Unknown future metadata version
         rejects([&] { (void)ihix::read_hix_header(test.file.string()); },
                 "unsupported metadata version was accepted");
+
+        write_meta(test.file);
+        fs::resize_file(test.file, fs::file_size(test.file)-1);
+        rejects([&] { (void)ihix::read_hix_header(test.file.string()); },
+                "truncated final metadata field was accepted");
 
         write_meta(test.file);
         fs::resize_file(test.file, 72);

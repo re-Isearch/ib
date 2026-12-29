@@ -72,7 +72,7 @@ void usage(const char* program) {
         << "  --help             Show this help\n\n"
         << "Read-only. Uses the IB peer-content bridge, not a local .txt file.\n"
         << "When SID is shared by overlapping fields, use --span or --label.\n"
-        << "HIX v2 metadata and offset entries are read-only; the\n"
+        << "HIX v2/v3/v4 metadata and offset entries are read-only; the\n"
         << "HNSW graph and embedding model are not loaded.\n"
         << "See docs/Ihix.md in the IB source tree for examples and limitations.\n";
 }
@@ -263,7 +263,7 @@ extern "C" int _Ihix_main(int argc, char** argv) {
                   << "  Quantization: "
                   << ihix::hix_quantization_name(header.quantization) << '\n'
                   << "  Optimization mode: "
-                  << ihix::hix_bin_mode_name(header.bin_mode) << '\n'
+                  << ihix::hix_bin_mode_name(header.bin_mode,header.version) << '\n'
                   << "  Quantizer fitted: "
                   << (header.quantizer_fitted ? "yes" : "no") << '\n'
                   << "  Rescoring: " << (header.rescoring ? "yes" : "no") << '\n'

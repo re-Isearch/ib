@@ -136,8 +136,27 @@ dimension, distance metric, normalization flag, **vector storage
 type**, quantization mode, optimization mode, whether a quantizer
 was fitted, rescoring, the Matryoshka dimension, and the saved
 `M`, `ef_construction`, `ef_search`, and maximum element capacity.
-It validates the HIX magic and supported metadata version (`v2`);
-unknown enumerated values and truncated headers are rejected.
+It validates the HIX magic and supported metadata versions (`v2`,
+`v3`, `v4`); unknown enumerated values and truncated headers are
+rejected. The current Schmate writer uses v4. The inspector reads the
+same metadata prefix in these three versions, but interprets optimization
+IDs according to the stored version, not the current enum's spelling.
+
+| Stored optimization ID | HIX v2 | HIX v3 | HIX v4 |
+|---:|---|---|---|
+| 0–4 | pass/standard/better/centroid/rotational | same | same |
+| 5 | RaBitQ (legacy residual-binary) | legacy residual-binary | RaBitQ |
+| 6 | RaBitQEx (legacy residual-binary extended) | legacy residual-binary extended | ResidualBin |
+| 7 | unsupported | RaBitQ | ResidualBinEx |
+| 8 | unsupported | unsupported | RaBitQCentroid |
+| 9 | unsupported | unsupported | RaBitQEx |
+
+Historical metadata inspection does **not** make an old index loadable by
+the current graph reader. Schmate requires reindexing incompatible
+formats. Ihix neither loads nor converts graph payloads. The version
+mapping follows Schmate's v2 serializer (commit `92a2cbf`), v3 mode IDs
+before the v4 remap (`e3b4dcb`), the v4 remap (`b984ff0`), and the
+current v4 codes in `include/hnswlib/quantized.h`.
 
 **The `Index-side normalization` flag is not an embedding-norm measurement.**
 It describes whether Schmate's `UnifiedIndex` applies its own
@@ -200,7 +219,7 @@ vectors. This initial inspector reads no HNSW graph payload.
 | `--span N` | The field span recorded in the offset entry. Only valid together with `--sid`. |
 | `--preview N` | Limit the printed content preview to `N` bytes. Default: `1024`. Nonprinting bytes are shown with escapes where supported. |
 | `--raw` | Write the **entire selected field** without content escaping or truncation, **after the normal diagnostic lines**. Requires `--label` or `--sid`. |
-| `--header-only` | Read the v2 HIX metadata prefix only. Does not require the field backing file, `.obn`, or IB database. Cannot be combined with `--label`, `--sid`, `--span`, or `--raw`. |
+| `--header-only` | Read the v2/v3/v4 HIX metadata prefix only. Does not require the field backing file, `.obn`, or IB database. Cannot be combined with `--label`, `--sid`, `--span`, or `--raw`. |
 | `--help` | Print concise command-line help; `quarry hix help` is also supported. |
 
 `--label` and `--sid` are alternative selection methods; they cannot
@@ -269,7 +288,7 @@ be presented as one coherent passage in `Isearch`.
 The current inspector intentionally does only a few things:
 
 1. Verify that the supplied `.hix` path names a nonempty regular file
-   and decode the **v2 metadata header** without loading a graph.
+   and decode the **versioned metadata header** without loading a graph.
 2. Unless `--header-only` was requested, open the corresponding `.obn`
    **read-only**, validate its offset format, and enumerate populated
    offset entries.
@@ -317,7 +336,7 @@ and read-only `OffsetFile` interfaces.
 ## Troubleshooting
 
 **“Unsupported HIX metadata version” or “Invalid HIX magic”** —
-the file does not use the supported Schmate HIX v2 metadata format.
+the file does not use a supported Schmate HIX v2/v3/v4 metadata prefix.
 The inspector does not attempt migration or a best-effort graph load.
 
 **“Truncated HIX metadata”** — the versioned prefix is incomplete.
