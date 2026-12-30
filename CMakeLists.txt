@@ -810,10 +810,12 @@ set_property(SOURCE ${SRC_DIR}/floatfield.cxx APPEND PROPERTY COMPILE_DEFINITION
     IB_HAVE_FLOAT_FROM_CHARS=$<BOOL:${IB_HAVE_FLOAT_FROM_CHARS}>
     IB_HAVE_FLOAT_TO_CHARS=$<BOOL:${IB_HAVE_FLOAT_TO_CHARS}>
 )
-# IEEE value parsing, signed zero and subnormal comparisons must retain their
-# semantics even when the rest of an optimized build enables fast-math.
+# IEEE value parsing, non-finite rejection, signed zero and subnormal
+# comparisons must retain their semantics even in fast-math builds.
 set_property(SOURCE
+    ${SRC_DIR}/numbers.cxx
     ${SRC_DIR}/floatfield.cxx ${SRC_DIR}/floatlist.cxx ${SRC_DIR}/numsearch.cxx
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixed_numerical.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/float64.cpp"
     APPEND PROPERTY COMPILE_OPTIONS
     "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-fno-fast-math>"
