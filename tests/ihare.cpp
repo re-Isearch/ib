@@ -1,5 +1,8 @@
 // Exercise the actual HARE writer/manifest reader and public inspector.
 // No GGUF, numerical search, IB database or historical fixture bytes.
+#include "common.hxx"
+#include "idbobj.hxx"
+#include "dfdt.hxx"
 #include "hnswlib/hare/hare_manifest.h"
 #include "hnswlib/hare/hare_queue_contract.h"
 #include "HnswConfig.hpp"
@@ -178,11 +181,56 @@ void audit() {
     require(run({root.string()}).status==1 && contents(root/"active.hman")=="x",
             "damaged manifest accepted or overwritten");
 }
+// Exercise the actual IB field cleanup bridge without a model or DB.
+struct RebuildContext final : IDBOBJ {
+    STRING stem;
+    explicit RebuildContext(const std::string& path) : stem(path.c_str()) {}
+    STRING ComposeDbFn(INT n) const override {
+        STRING result;
+        result.form("%s.%03d",stem.c_str(),static_cast<int>(n));
+        return result;
+    }
+    STRING ComposeDbFn(const CHR* ext) const override { return stem+ext; }
+};
+
+void audit_rebuild() {
+    const TempDir tmp;
+    RebuildContext db((tmp.path/"TEST").string());
+    const auto base=tmp.path/"TEST.006";
+    const auto root=fs::path(base.string()+".hare");
+    const auto offsets=fs::path(base.string()+".obn");
+    DFDT fields;
+    DFD field;
+    field.SetFieldName("PASSAGE");
+    field.SetFieldType(FIELDTYPE(FIELDTYPE::db_hnsw));
+    field.SetFileNumber(6);
+    fields.FastAddEntry(field);
+    require(fields.GetTotalEntries()==1,"field fixture missing");
+
+    // Refuse an invalid root without dropping the field or sidecar.
+    fs::create_directory(root);
+    { std::ofstream out(base); out<<"field"; }
+    { std::ofstream out(offsets); out<<"offsets"; }
+    require(!fields.KillAll(&db) && fields.GetTotalEntries()==1 &&
+            contents(base)=="field" && contents(offsets)=="offsets",
+            "failed retirement deleted IB field or lost identity");
+
+    // Reproduce an interrupted old KillAll: bare field file is absent,
+    // but the manifest and OBN still exist. Retirement must still run.
+    fs::remove(root);
+    fs::create_directory(root);
+    ManifestStore(root).initialize(IndexSpec{32,6,42});
+    fs::remove(base);
+    require(fields.KillAll(&db) && fields.GetTotalEntries()==0 &&
+            !fs::exists(root) && !fs::exists(offsets),
+            "rebuild left HARE artifacts when field file was missing");
+}
 } // namespace
 
 int main() {
     try {
         audit();
+        audit_rebuild();
         std::cout<<"Ihare: read-only metadata, source grouping and corruption regressions passed\n";
         return 0;
     } catch (const std::exception& e) {

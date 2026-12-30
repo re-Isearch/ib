@@ -10,6 +10,9 @@ Description:	Class DFDT - Data Field Definitions Table
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#ifndef VECTOR_INDEX
+#include <filesystem>
+#endif
 
 #include "common.hxx"
 #include "idbobj.hxx"
@@ -610,6 +613,27 @@ bool DFDT::KillAll(IDBOBJ* DbParent)
 {
   STRING      s;
   bool result = true;
+
+  // Retire each field's derived vector namespace once, before deleting
+  // its coordinate files. A previous interrupted rebuild may already
+  // have removed the bare field file, so do not depend on its existence.
+  for (size_t i = 0; i < TotalEntries; i++)
+    {
+      s = DbParent->ComposeDbFn (Table[i].GetFileNumber());
+#ifdef VECTOR_INDEX
+      extern bool RemoveEmbeddingIndexFile(const STRING&);
+      if (!RemoveEmbeddingIndexFile(s))
+#else
+      std::error_code ec;
+      const auto status = std::filesystem::symlink_status((s + ".hare").c_str(), ec);
+      if (status.type() != std::filesystem::file_type::not_found)
+#endif
+        {
+          message_log(LOG_ERROR, "Cannot retire vector namespace '%s' for re-index; rebuild aborted.", s.c_str());
+          return false;
+        }
+    }
+
   for (size_t i = 0; i < TotalEntries; i++)
     {
       s = DbParent->ComposeDbFn (Table[i].GetFileNumber());
@@ -637,11 +661,6 @@ bool DFDT::KillAll(IDBOBJ* DbParent)
 	      const FIELDTYPE ft ((BYTE)j);
 	      if (!ft.Ok())
 	        break;
-#ifdef VECTOR_INDEX
-	      // Handle Vector indexes
-	      extern bool RemoveEmbeddingIndexFile(const STRING&);
-	      RemoveEmbeddingIndexFile(s);
-#endif
 	      const char *dt = ft.datatype();
 	      if (dt && *dt)
 		{
@@ -664,6 +683,7 @@ bool DFDT::KillAll(IDBOBJ* DbParent)
 	    }
 	}
     }
+  if (!result) return false; // Preserve field identities for a retry.
   TotalEntries = 0;
 
   s = DbParent->ComposeDbFn (DbExtDfd) +  FcCacheExtension;

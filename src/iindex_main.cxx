@@ -1414,8 +1414,13 @@ Using '%s' as default.", browser);
     {
       if (!pdb->KillAll ())
 	{
-	  message_log (LOG_ANY, "The specified database is locked. Try again later...");
-	  message_log (LOG_INFO, "The database is being rebuilt by another re-indexing process.");
+          if (pdb->GetErrorCode() == 29)
+            {
+              message_log(LOG_ANY, "The specified database is locked. Try again later...");
+              message_log(LOG_INFO, "The database is being rebuilt by another re-indexing process.");
+            }
+          else
+            message_log(LOG_ERROR, "Could not remove existing index files; re-index aborted.");
 	  delete pdb;
 	  return 4;
 	}

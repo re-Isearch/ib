@@ -4771,7 +4771,11 @@ bool IDB::KillAll ()
   // Delete files
   if (MainDfdt)
     {
-      MainDfdt->KillAll(this);
+      if (!MainDfdt->KillAll(this))
+        {
+          SetErrorCode(2);
+          return false;
+        }
       delete MainDfdt;
     }
 
