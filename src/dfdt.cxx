@@ -642,6 +642,10 @@ bool DFDT::KillAll(IDBOBJ* DbParent)
 	      extern bool RemoveEmbeddingIndexFile(const STRING&);
 	      RemoveEmbeddingIndexFile(s);
 #endif
+	      // Schmate owns the complete vector sidecar namespace.
+	      if (ft == FIELDTYPE::db_hnsw || ft == FIELDTYPE::db_hnsw2 ||
+	          ft == FIELDTYPE::db_hnsw3 || ft == FIELDTYPE::db_hnsw_raw)
+	        continue;
 	      const char *dt = ft.datatype();
 	      if (dt && *dt)
 		{
