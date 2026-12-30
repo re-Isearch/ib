@@ -1,3 +1,4 @@
+#include "utf8_bytes.hxx"
 #include "common.hxx"
 #include "index.hxx"
 #include "idbobj.hxx"
@@ -82,8 +83,8 @@ static void zipper(size_t count, size_t prefix)
     Rows rows;
     if (i%7 != 3) {
       const std::vector<std::string> words = {
-        "a", "common", "tail-"+std::to_string(i), u8"abé", u8"abê",
-        u8"ab中", u8"ab𐐨", u8"café", u8"中文", u8"𐐨"
+        "a", "common", "tail-"+std::to_string(i), utf8_bytes(u8"abé"), utf8_bytes(u8"abê"),
+        utf8_bytes(u8"ab中"), utf8_bytes(u8"ab𐐨"), utf8_bytes(u8"café"), utf8_bytes(u8"中文"), utf8_bytes(u8"𐐨")
       };
       for (const auto& word : words) {
         const auto key = word.substr(0, prefix);
@@ -261,7 +262,7 @@ static void integration(bool invalid = false, bool renameFailure = false, bool l
   for (int i = 1; i <= 10; ++i) {
     const MERGE::INPUT path = {db.stem+STRING().form(".inx.%d",i),
                                db.ComposeDbFn(DbExtDict)+STRING().form(".%d",i)};
-    const Rows rows = {{"a",{GPTYPE(i)}},{u8"é",{GPTYPE(100+i)}}};
+    const Rows rows = {{"a",{GPTYPE(i)}},{utf8_bytes(u8"é"),{GPTYPE(100+i)}}};
     runFile(path, rows, width, 128, magic);
     for (const auto& row : rows)
       expected[row.first].insert(expected[row.first].end(), row.second.begin(), row.second.end());

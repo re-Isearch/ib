@@ -1,3 +1,4 @@
+#include "utf8_bytes.hxx"
 #include "common.hxx"
 #include "index.hxx"
 #include "fpt.hxx"
@@ -26,20 +27,6 @@ static void require(bool ok, const char *message)
 {
   if (!ok) throw std::runtime_error(message);
 }
-
-// The fixtures contain UTF-8 bytes, not a separate character type.
-// In C++20 u8 literals use char8_t; preserve their bytes when passing
-// them to IB's char-based interfaces (also valid in C++17).
-static const char *utf8_bytes(const char *text)
-{
-  return text;
-}
-#if defined(__cpp_char8_t)
-static const char *utf8_bytes(const char8_t *text)
-{
-  return reinterpret_cast<const char *>(text);
-}
-#endif
 
 static const UCHR *bytes(const std::string& text)
 {
