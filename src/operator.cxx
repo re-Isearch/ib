@@ -8,6 +8,7 @@ Description:	Class OPERATOR - Query Operator
 @@@*/
 
 #include "operator.hxx"
+#include "peer_span.hxx"
 
 OPERATOR::OPERATOR()
 {
@@ -74,4 +75,22 @@ STRING OPERATOR::GetOperatorString() const
 
 
 OPERATOR::~OPERATOR() {
+}
+
+// Legacy metric zero (including negative zero) means unbounded PEER.
+// NaN and infinity are nonzero invalid bounds, not unbounded requests.
+// This translation unit is compiled without fast-math.
+bool HasPeerByteSpan(const OPOBJ& op)
+{
+  return !op.GetOperatorString().IsEmpty() || op.GetOperatorMetric() != 0;
+}
+
+bool GetPeerByteSpan(const OPOBJ& op, GPTYPE *span)
+{
+  const STRING text = op.GetOperatorString();
+  if (!text.IsEmpty()) return ParsePeerByteSpan(text, span);
+  const double metric = op.GetOperatorMetric();
+  if (!std::isfinite(metric) || metric < 0 || metric != std::floor(metric))
+    return false;
+  return ParsePeerByteSpan(STRING().form("%.0f", metric), span);
 }

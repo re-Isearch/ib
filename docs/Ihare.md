@@ -22,11 +22,13 @@ queue filenames as a count. The default does **not** open IB, OBN,
 vector payloads, embedding models or numerical mappings.
 
 `--header-only` omits individual segment lines. `--audit-metadata`
-explicitly visits the immutable active bundle metadata using Schmate's
-own visitor, checking companion metadata and numerical header/trailer
-bindings. It does not read or checksum the complete numerical payload.
-A plain summary validates the manifest, not the presence or integrity
-of every referenced bundle. Neither mode performs numerical search.
+explicitly visits the immutable active offset companions using Schmate's
+own visitor, checking each companion's row count, checksum and saved
+numerical identity against the manifest. It never opens the numerical
+file: it does not establish that the referenced numerical file exists
+or that its contents match the saved checksum. A plain summary validates
+the manifest alone, not the presence or integrity of every referenced
+bundle. Neither mode performs numerical search.
 
 ## Inspect source coordinates on demand
 

@@ -177,7 +177,7 @@ void inspect_manifest(const Options& opt, const hare::ManifestStore& store,
         store.visit_metadata(manifest,[&](size_t,const OffsetEntry&) { ++checked; });
         if (checked!=rows) throw std::runtime_error("HARE metadata row count mismatch");
         std::cout << "Active bundle metadata audit: " << checked
-                  << " rows checked (numerical payload checksum not verified)\n";
+                  << " rows checked (numerical files not opened or verified)\n";
     }
 }
 

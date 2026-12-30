@@ -810,13 +810,18 @@ set_property(SOURCE ${SRC_DIR}/floatfield.cxx APPEND PROPERTY COMPILE_DEFINITION
     IB_HAVE_FLOAT_FROM_CHARS=$<BOOL:${IB_HAVE_FLOAT_FROM_CHARS}>
     IB_HAVE_FLOAT_TO_CHARS=$<BOOL:${IB_HAVE_FLOAT_TO_CHARS}>
 )
-# IEEE value parsing, non-finite rejection, signed zero and subnormal
-# comparisons must retain their semantics even in fast-math builds.
+# IEEE value parsing, non-finite rejection (including query metrics and
+# evidence), signed zero and subnormal comparisons require strict FP.
+# AppleClang fast-math can assume away even representation-level guards.
 set_property(SOURCE
     ${SRC_DIR}/numbers.cxx
     ${SRC_DIR}/floatfield.cxx ${SRC_DIR}/floatlist.cxx ${SRC_DIR}/numsearch.cxx
+    ${SRC_DIR}/operator.cxx ${SRC_DIR}/irset.cxx
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixed_numerical.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/float64.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/hybrid_normalization.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/peer_span.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/proximity.cpp"
     APPEND PROPERTY COMPILE_OPTIONS
     "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-fno-fast-math>"
 )
@@ -1050,14 +1055,16 @@ if(IB_BUILD_SCORING_TESTS)
     if(BUILD_VECTOR_INDEX)
         add_executable(ib_sentence_store_bridge_test tests/embedding_store_open.cpp)
         ib_common_includes(ib_sentence_store_bridge_test)
-        target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibSearch)
+        # ibSearch's cross-library references must resolve on Darwin too.
+        target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibSearch ibDoc ibProcess ibIO)
         add_test(NAME ib_sentence_store_bridge COMMAND ib_sentence_store_bridge_test)
 
         # Fixture is serialized using Schmate's actual UnifiedIndexMeta::save.
         # The decoder reads only the prefix; it needs no embedder or graph.
         add_executable(ihix_header_test tests/ihix_header.cpp)
         ib_common_includes(ihix_header_test)
-        target_link_libraries(ihix_header_test PRIVATE ibSearch)
+        # ibSearch's cross-library references must resolve on Darwin too.
+        target_link_libraries(ihix_header_test PRIVATE ibSearch ibDoc ibProcess ibIO)
         add_test(NAME ihix_header COMMAND ihix_header_test)
     endif()
 endif()

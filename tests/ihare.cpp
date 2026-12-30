@@ -100,9 +100,31 @@ void audit() {
             includes(result,"Physical committed rows: 2") &&
             includes(result,"seg-fixture rows=2"),
             "manifest-only inspection failed");
-    require(run({root.string(),"--audit-metadata"}).status==1,
-            "audit accepted missing bundle payload header");
+    // The metadata visitor binds the companion to the manifest's saved
+    // checksum. It deliberately does not open the numerical file.
+    result=run({root.string(),"--audit-metadata"});
+    require(result.status==0 && includes(result,"2 rows checked"),
+            "metadata audit unexpectedly opened numerical payload");
     fs::rename(root/"removed-payload",payload);
+
+    const auto metadata=root/"seg-fixture"/"offsets.hoff";
+    const auto metadata_bytes=contents(metadata);
+    fs::rename(metadata,root/"removed-metadata");
+    require(run({root.string(),"--audit-metadata"}).status==1,
+            "audit accepted missing offset companion");
+    fs::rename(root/"removed-metadata",metadata);
+    {
+        auto damaged=metadata_bytes;
+        damaged.back() ^= 1;
+        std::ofstream out(metadata,std::ios::binary|std::ios::trunc);
+        out.write(damaged.data(),static_cast<std::streamsize>(damaged.size()));
+    }
+    require(run({root.string(),"--audit-metadata"}).status==1,
+            "audit accepted damaged offset companion");
+    {
+        std::ofstream out(metadata,std::ios::binary|std::ios::trunc);
+        out.write(metadata_bytes.data(),static_cast<std::streamsize>(metadata_bytes.size()));
+    }
     require(!fs::exists(source_lock),"inspection created a source lock");
     require(contents(root/"active.hman")==manifest_bytes &&
             contents(root/"config.bin")==config_bytes,"metadata inspection wrote files");
