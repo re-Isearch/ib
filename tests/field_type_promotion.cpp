@@ -2,6 +2,7 @@
 #include "dfdt.hxx"
 #include "numbers.hxx"
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 
 static void require(bool ok, const char *message)
@@ -170,8 +171,47 @@ static void type_metadata_regressions()
           "field-object assignment removes the previous type flag");
 }
 
+static void vector_name_regressions()
+{
+  struct Name { const char* spelling; INT type; const char* canonical; };
+  const Name names[] = {
+    {"vector", FIELDTYPE::db_hnsw, "vector"},
+    {"hnsw", FIELDTYPE::db_hnsw, "vector"},
+    {"hnsw1", FIELDTYPE::db_hnsw, "vector"},
+    {"hare", FIELDTYPE::db_hnsw, "vector"},
+    {"vector_2", FIELDTYPE::db_hnsw2, "vector_2"},
+    {"vector2", FIELDTYPE::db_hnsw2, "vector_2"},
+    {"hnsw2", FIELDTYPE::db_hnsw2, "vector_2"},
+    {"hnsw_2", FIELDTYPE::db_hnsw2, "vector_2"},
+    {"hare2", FIELDTYPE::db_hnsw2, "vector_2"},
+    {"hare_2", FIELDTYPE::db_hnsw2, "vector_2"},
+    {"vector_3", FIELDTYPE::db_hnsw3, "vector_3"},
+    {"vector3", FIELDTYPE::db_hnsw3, "vector_3"},
+    {"hnsw3", FIELDTYPE::db_hnsw3, "vector_3"},
+    {"hnsw_3", FIELDTYPE::db_hnsw3, "vector_3"},
+    {"hare3", FIELDTYPE::db_hnsw3, "vector_3"},
+    {"hare_3", FIELDTYPE::db_hnsw3, "vector_3"},
+    {"vector_raw", FIELDTYPE::db_hnsw_raw, "vector_raw"},
+    {"hnsw_raw", FIELDTYPE::db_hnsw_raw, "vector_raw"}
+  };
+  static_assert(FIELDTYPE::db_hnsw_raw==39 && FIELDTYPE::db_hnsw==40 &&
+                FIELDTYPE::db_hnsw2==41 && FIELDTYPE::db_hnsw3==42,
+                "persisted vector datatype IDs must remain stable");
+  for (const auto& entry : names)
+    {
+      const FIELDTYPE from_char(entry.spelling);
+      const FIELDTYPE from_string(STRING(entry.spelling));
+      require(from_char==entry.type && from_string==entry.type,
+              "vector alias must retain the original datatype ID");
+      require(std::strcmp(from_char.c_str(),entry.canonical)==0 &&
+              std::strcmp(from_char.datatype(),".hix")==0,
+              "canonical name must not change the legacy file type");
+    }
+}
+
 int main()
 {
+  vector_name_regressions();
   currency_detection_regressions();
   promotion_regressions();
   state_regressions();

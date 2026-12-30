@@ -91,16 +91,16 @@ static struct DataType {
   {"local5",    _s, FIELDTYPE::callback5, "Local callback 5 (External)"},
   {"local6",    _s, FIELDTYPE::callback6, "Local callback 6 (External)"},
   {"local7",    _s, FIELDTYPE::callback7, "Local callback 7 (External)"},
-#ifdef VECTOR_INDEX 
-  {"hnsw_raw",  _V, FIELDTYPE::db_hnsw_raw, "Encoded Vectors for HNSW"},
-  {"hnsw",      _V, FIELDTYPE::db_hnsw,  "Hierarchical Navigable Small Worlds (HNSW) (base Model)"},
-  {"hnsw2",     _V, FIELDTYPE::db_hnsw2, "HNSW 2nd Model"},
-  {"hnsw3",     _V, FIELDTYPE::db_hnsw3, "HNSW 3rd Model"},
+#ifdef VECTOR_INDEX
+  {"vector_raw", _V, FIELDTYPE::db_hnsw_raw, "Encoded vectors (raw input; not yet implemented)"},
+  {"vector",     _V, FIELDTYPE::db_hnsw,  "Vector field (base embedding model)"},
+  {"vector_2",   _V, FIELDTYPE::db_hnsw2, "Vector field (2nd embedding model)"},
+  {"vector_3",   _V, FIELDTYPE::db_hnsw3, "Vector field (3rd embedding model)"},
 #else
-  {"hnsw_raw",  _V, FIELDTYPE::db_hnsw_raw, "Encoded Vectors for HNSW // NOT ENABLED"},
-  {"hnsw",      _V, FIELDTYPE::db_hnsw,  "HNSW) base Model // NOT ENABLED"},
-  {"hnsw2",     _V, FIELDTYPE::db_hnsw2, "HNSW 2nd Model // NOT ENABLED"},
-  {"hnsw3",     _V, FIELDTYPE::db_hnsw3, "HNSW 3rd Model // NOT ENABLED"},
+  {"vector_raw", _V, FIELDTYPE::db_hnsw_raw, "Encoded vectors // NOT ENABLED"},
+  {"vector",     _V, FIELDTYPE::db_hnsw,  "Vector field (base model) // NOT ENABLED"},
+  {"vector_2",   _V, FIELDTYPE::db_hnsw2, "Vector field (2nd model) // NOT ENABLED"},
+  {"vector_3",   _V, FIELDTYPE::db_hnsw3, "Vector field (3rd model) // NOT ENABLED"},
 #endif
   {"nsg",        g, FIELDTYPE::db_nsg,    "Spread Out Graph ANNS algorithms (NSG) // NOT YET"}, 
   {"ivfflat",    f, FIELDTYPE::db_IVFFlat,"IVFFlat Vectors // NOT YET"},
@@ -153,10 +153,21 @@ static struct DataType {
   {"flat",           f,   FIELDTYPE::db_IVFFlat,    NULL},
   {"clip",          _V,   FIELDTYPE::db_image,      NULL},
   {"sog",            g,   FIELDTYPE::db_nsg,        NULL},
+  // Compatibility names identify a model slot, never a backend.
+  {"hnsw",          _V,   FIELDTYPE::db_hnsw,       NULL},
   {"hnsw1",         _V,   FIELDTYPE::db_hnsw,       NULL},
-  {"vector",        _V,   FIELDTYPE::db_hnsw,       NULL},
+  {"hnsw2",         _V,   FIELDTYPE::db_hnsw2,      NULL},
+  {"hnsw_2",        _V,   FIELDTYPE::db_hnsw2,      NULL},
+  {"hnsw3",         _V,   FIELDTYPE::db_hnsw3,      NULL},
+  {"hnsw_3",        _V,   FIELDTYPE::db_hnsw3,      NULL},
+  {"hnsw_raw",      _V,   FIELDTYPE::db_hnsw_raw,   NULL},
   {"vector2",       _V,   FIELDTYPE::db_hnsw2,      NULL},
   {"vector3",       _V,   FIELDTYPE::db_hnsw3,      NULL},
+  {"hare",          _V,   FIELDTYPE::db_hnsw,       NULL},
+  {"hare2",         _V,   FIELDTYPE::db_hnsw2,      NULL},
+  {"hare_2",        _V,   FIELDTYPE::db_hnsw2,      NULL},
+  {"hare3",         _V,   FIELDTYPE::db_hnsw3,      NULL},
+  {"hare_3",        _V,   FIELDTYPE::db_hnsw3,      NULL},
 
 // common xs: data type names
   {"xs:string",            _s,  FIELDTYPE::text,      NULL},
