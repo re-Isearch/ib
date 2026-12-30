@@ -6,7 +6,8 @@ vector labels correspond to which original IB fields and, on request,
 retrieve the complete source field through IB.
 
 It is **not** a vector search command, an HNSW graph validator, or a
-replacement for `Isearch`.
+replacement for `Isearch`. For a graph-free `.hare` namespace, see
+[Ihare](Ihare.md). Both inspectors share the OBN/source diagnostic path.
 
 The same implementation is available through two entry points:
 

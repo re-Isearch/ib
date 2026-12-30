@@ -901,9 +901,16 @@ add_library(ibApps
     ${SRC_DIR}/iutil_main.cxx
     ${SRC_DIR}/ibtest_main.cxx
     ${SRC_DIR}/ihix_main.cxx
+    ${SRC_DIR}/ihare_main.cxx
 )
 ib_common_includes(ibApps)
 target_link_libraries(ibApps PUBLIC ibUtils ibSearch ibDoc ibProcess)
+# Use the actual Schmate manifest reader, never an independent format parser.
+if(BUILD_VECTOR_INDEX AND TARGET hare_manifest)
+    target_compile_definitions(ibApps PRIVATE IB_HAVE_HARE_INSPECTOR=1)
+    target_compile_features(ibApps PRIVATE cxx_std_20)
+    target_link_libraries(ibApps PRIVATE hare_manifest)
+endif()
 
 # -----------------------------------------------------------------------------
 # Shared-library metadata
@@ -1058,7 +1065,7 @@ add_subdirectory(doctype/plugins)
 # -----------------------------------------------------------------------------
 # Main executables
 # -----------------------------------------------------------------------------
-foreach(_ib_executable Iindex Isearch Iutil Ihix quarry)
+foreach(_ib_executable Iindex Isearch Iutil Ihix Ihare quarry)
     add_executable(
         ${_ib_executable}
         "${SRC_DIR}/${_ib_executable}.c"
@@ -1085,6 +1092,22 @@ if(IB_BUILD_SCORING_TESTS AND NOT BUILD_VECTOR_INDEX)
     add_test(NAME quarry_hix_without_vector COMMAND $<TARGET_FILE:quarry> hix)
     set_tests_properties(ihix_without_vector quarry_hix_without_vector PROPERTIES
         PASS_REGULAR_EXPRESSION "VECTOR_INDEX is disabled")
+endif()
+
+if(IB_BUILD_SCORING_TESTS)
+    if(BUILD_VECTOR_INDEX AND TARGET hare_manifest)
+        add_executable(ihare_test tests/ihare.cpp)
+        ib_common_includes(ihare_test)
+        target_compile_features(ihare_test PRIVATE cxx_std_20)
+        target_link_libraries(ihare_test PRIVATE ${COMMON_LINK_LIBS} hare_manifest)
+        ib_configure_executable(ihare_test)
+        add_test(NAME ihare COMMAND ihare_test)
+    else()
+        add_test(NAME ihare_without_hare COMMAND $<TARGET_FILE:Ihare>)
+        add_test(NAME quarry_hare_without_hare COMMAND $<TARGET_FILE:quarry> hare)
+        set_tests_properties(ihare_without_hare quarry_hare_without_hare PROPERTIES
+            PASS_REGULAR_EXPRESSION "HARE metadata support is disabled")
+    endif()
 endif()
 
 # -----------------------------------------------------------------------------
@@ -1132,6 +1155,7 @@ install(
         Iutil
         Idelete
         Ihix
+        Ihare
         zpresent
         zsearch
         Iwatch
