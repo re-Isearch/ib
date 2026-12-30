@@ -8,6 +8,7 @@ int _Iindex_main(int argc, char *argv[]);
 int _Isearch_main(int argc, char *argv[]);
 int _Iutil_main(int argc, char *argv[]);
 int _Ihix_main(int argc, char *argv[]);
+int _Ihare_main(int argc, char *argv[]);
 int _Ibtest_main(int argc, char* argv[]);
 
 
@@ -26,11 +27,12 @@ int main(int argc, char *argv[]) {
     if (argc < 2 || strcasecmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0) {
         printf("\
 CoreQuarry CLI:\n\
-Global Usage: %s [index|search|util|hix] [args]\n\
+Global Usage: %s [index|search|util|hix|hare] [args]\n\
  index  -> Data Preparation: Building structures, indexing documents/ingestion.\n\
  search -> Query Processing: Searching through the indices and returning results.\n\
  util   -> Maintenance/Admin: Database metadata, Index optimization, configuration management\n\
  hix    -> Read-only Schmate HIX inspector (requires VECTOR_INDEX)\n\
+ hare   -> Read-only Schmate HARE manifest/source inspector\n\
 Type '%s [command] --help' for specific module instructions.\n", prognam, prognam);
         return 0;
     }
@@ -65,6 +67,8 @@ Type '%s [command] --help' for specific module instructions.\n", prognam, progna
         return _Iutil_main(sub_argc, sub_argv);
     } else if (strcmp(command, "hix") == 0) {
         return _Ihix_main(sub_argc, sub_argv);
+    } else if (strcmp(command, "hare") == 0) {
+        return _Ihare_main(sub_argc, sub_argv);
     } else if (strcmp(command, "test") == 0) {
 	return _Ibtest_main(sub_argc, sub_argv);
     }

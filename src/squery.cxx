@@ -2215,7 +2215,7 @@ size_t SQUERY::fetchTerm (PSTRING StringBuffer, bool WantRpn) const
                         OpPtr->GetOperatorType() == OperatorBeforePeer ? "PEERb" : "PEERa";
                       const STRING argument = OpPtr->GetOperatorString();
                       if (!argument.IsEmpty()) S = STRING(what) + ":" + argument;
-                      else if (OpPtr->GetOperatorMetric() != 0)
+                      else if (HasPeerByteSpan(*OpPtr))
                         {
                           GPTYPE span;
                           S.form(GetPeerByteSpan(*OpPtr, &span) ? "%s:%.0f" : "%s:%.9g",

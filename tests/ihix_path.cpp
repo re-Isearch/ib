@@ -68,6 +68,8 @@ int main() {
                     tmp.root / "DATA",
                 "Maximum-format base-36 field suffix failed");
 
+        require(ihix::infer_database(tmp.root / "TEST.006.hare", ".hare") ==
+                    tmp.root / "TEST", "HARE field suffix inference failed");
         rejects(tmp.root / "TEST.007.hix"); // Missing extensionless file.
         make_file(tmp.root / "TEST.abc");
         rejects(tmp.root / "TEST.abc.hix"); // Not an IB field suffix.

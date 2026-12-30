@@ -1,3 +1,4 @@
+#include "utf8_bytes.hxx"
 #include "source_match.hxx"
 #include <cstring>
 #include <stdexcept>
@@ -18,21 +19,21 @@ static source_match::OrderedResult compare(const std::string &query,
 
 int main()
 {
-  const std::string phrase = u8"la défense";
+  const std::string phrase = utf8_bytes(u8"la défense");
   require(compare(phrase, phrase).order == 0 &&
           compare(phrase, phrase).bytes == phrase.size(),
           "identical UTF-8 phrase compares equal");
-  const std::string spaced = u8"la   défense";
+  const std::string spaced = utf8_bytes(u8"la   défense");
   require(compare(phrase, spaced).order == 0 &&
           compare(phrase, spaced).bytes == spaced.size(),
           "separator collapsing retains consumed source byte count");
-  require(compare(phrase, u8"la defense").order != 0, "accent is significant");
-  require(compare(phrase, u8"la défonse").order != 0, "wrong letter is rejected");
-  require(compare(u8"café", u8"caféteria").order == 0, "prefix remains valid");
-  require(compare(u8"café", u8"cafê").order != 0, "different accent rejected");
-  require(compare(phrase, u8"la déf").order > 0, "truncated source rejected");
-  require(compare(u8"la déf", phrase).order == 0, "query may be a prefix");
-  const std::string text = u8"go café next";
+  require(compare(phrase, utf8_bytes(u8"la defense")).order != 0, "accent is significant");
+  require(compare(phrase, utf8_bytes(u8"la défonse")).order != 0, "wrong letter is rejected");
+  require(compare(utf8_bytes(u8"café"), utf8_bytes(u8"caféteria")).order == 0, "prefix remains valid");
+  require(compare(utf8_bytes(u8"café"), utf8_bytes(u8"cafê")).order != 0, "different accent rejected");
+  require(compare(phrase, utf8_bytes(u8"la déf")).order > 0, "truncated source rejected");
+  require(compare(utf8_bytes(u8"la déf"), phrase).order == 0, "query may be a prefix");
+  const std::string text = utf8_bytes(u8"go café next");
   const auto *data = reinterpret_cast<const unsigned char *>(text.data());
   const auto word = [](const unsigned char *p) {
     return *p >= 0x80 || (*p >= 'a' && *p <= 'z');

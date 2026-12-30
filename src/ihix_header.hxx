@@ -1,9 +1,12 @@
 /*
- * Read-only Schmate HIX v2 metadata decoder.
+ * Read-only Schmate HIX v2/v3/v4 metadata decoder.
  *
  * The HIX starts with a field-by-field UnifiedIndexMeta::save() stream,
  * NOT a raw sizeof(UnifiedIndexMeta) dump. Read only the serialized fields,
  * in their actual order. Never instantiate an HNSW graph or embedder.
+ * The metadata prefix is unchanged across v2-v4, but optimization
+ * IDs have version-specific meanings. This is diagnostic compatibility,
+ * not permission to load or convert an obsolete graph.
  *
  * This utility is included only by VECTOR_INDEX code.
  */
@@ -92,18 +95,44 @@ inline std::string hix_quantization_name(hnswlib::QuantMode mode) {
     throw std::runtime_error("Unrecognized HIX quantization mode");
 }
 
-inline std::string hix_bin_mode_name(hnswlib::OptBinMode mode) {
-    using B = hnswlib::OptBinMode;
-    switch (mode) {
-        case B::PASS:            return "pass";
-        case B::STANDARD:        return "standard";
-        case B::BETTER:          return "better";
-        case B::CENTROID:        return "centroid";
-        case B::ROTATIONAL:      return "rotational";
-        case B::RABITQ:          return "RaBitQ";
-        case B::RESIDUAL_BIN_EXTENDED: return "ResidualBinEx";
+inline bool supported_hix_version(uint8_t version) {
+    return version == 2 || version == 3 || version == 4;
+}
+
+inline std::string hix_bin_mode_name(hnswlib::OptBinMode mode,uint8_t version) {
+    // Interpret the wire ID, not its spelling in the installed Schmate
+    // headers. v2 used 5/6 for the original residual-binary heuristics.
+    // v3 kept those IDs and introduced asymmetric RaBitQ as 7.
+    // v4 reassigned 5 to RaBitQ, 6/7 to residual-binary, then added
+    // learned-centroid RaBitQ (8) and new sparse refinement (9).
+    if (!supported_hix_version(version))
+        throw std::runtime_error("Unsupported HIX metadata version");
+    const auto id=static_cast<int>(mode);
+    switch (id) {
+        case 0: return "pass";
+        case 1: return "standard";
+        case 2: return "better";
+        case 3: return "centroid";
+        case 4: return "rotational";
     }
-    throw std::runtime_error("Unrecognized HIX optimization mode");
+    if (version == 2 || version == 3) {
+        switch (id) {
+            case 5: return "RaBitQ (legacy residual-binary)";
+            case 6: return "RaBitQEx (legacy residual-binary extended)";
+            case 7: if (version == 3) return "RaBitQ"; break;
+        }
+    } else {
+        switch (id) {
+            case 5: return "RaBitQ";
+            case 6: return "ResidualBin";
+            case 7: return "ResidualBinEx";
+            case 8: return "RaBitQCentroid";
+            case 9: return "RaBitQEx";
+        }
+    }
+    throw std::runtime_error("Unrecognized HIX optimization mode " +
+                             std::to_string(id) + " for metadata v" +
+                             std::to_string(version));
 }
 
 inline std::string hix_storage_name(hnswlib::StorageType storage) {
@@ -135,8 +164,6 @@ inline HixHeader read_hix_header(const std::string& path) {
 
     const uint32_t expected_magic = sizeof(size_t) == sizeof(uint64_t)
                                          ? 0x484E5357U : 0x57534E48U;
-    const uint8_t expected_version = 2;
-
     uint32_t magic = 0;
     hix_read_exact(in, magic, "magic");
     if (magic != expected_magic)
@@ -144,10 +171,10 @@ inline HixHeader read_hix_header(const std::string& path) {
 
     HixHeader result;
     hix_read_exact(in, result.version, "version");
-    if (result.version != expected_version)
+    if (!supported_hix_version(result.version))
         throw std::runtime_error(
             "Unsupported HIX metadata version " + std::to_string(result.version) +
-            " (this inspector supports v2)");
+            " (this inspector supports v2, v3 and v4)");
 
     char id[HFModelMap::MAX_MODEL_ID_LENGTH] = {};
     if (!in.read(id, sizeof(id)))
@@ -173,7 +200,7 @@ inline HixHeader read_hix_header(const std::string& path) {
     // Validate without constructing an index. Also reject unknown enum values.
     (void)hix_metric_name(result.metric);
     (void)hix_quantization_name(result.quantization);
-    (void)hix_bin_mode_name(result.bin_mode);
+    (void)hix_bin_mode_name(result.bin_mode,result.version);
     (void)hix_storage_name(result.storage_type);
     if (result.dimension == 0 || result.max_elements == 0)
         throw std::runtime_error("Invalid HIX dimension/capacity in metadata");

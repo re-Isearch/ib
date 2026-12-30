@@ -174,7 +174,7 @@ static void columns()
   file.Unlink();
 }
 
-static void ranges()
+static void fixed_ranges()
 {
   NUMERICALRANGE range(STRING("[-0.0000000000000001,0.0000000000000001]"));
   require(range.Ok() && range.GetStart() == number("-0.0000000000000001") &&
@@ -246,6 +246,6 @@ static void ranges()
 
 int main()
 {
-  parsing(); arithmetic(); columns(); ranges();
+  parsing(); arithmetic(); columns(); fixed_ranges();
   std::cout << "Fixed numerical parsing, arithmetic, persistence, search, scans and ranges passed\n";
 }

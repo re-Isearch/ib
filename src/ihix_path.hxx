@@ -20,11 +20,13 @@ inline bool base36_digit(char c) {
 // IB::ComposeDbFn(field_id) appends ".xyz" to the database stem:
 // x is decimal; y and z are lowercase base-36 digits.
 // The extensionless <database>.xyz is the field backing file.
-inline std::filesystem::path infer_database(const std::filesystem::path& hix) {
+inline std::filesystem::path infer_database(const std::filesystem::path& hix,
+                                            const char* extension = ".hix") {
     namespace fs = std::filesystem;
 
-    if (hix.extension() != ".hix")
-        throw std::invalid_argument("Expected a .hix file for database inference");
+    if (hix.extension() != extension)
+        throw std::invalid_argument(std::string("Expected a ") + extension +
+                                    " sidecar for database inference");
 
     fs::path field_file = hix;
     field_file.replace_extension(); // /path/TEST.006.hix -> /path/TEST.006
@@ -35,8 +37,8 @@ inline std::filesystem::path infer_database(const std::filesystem::path& hix) {
         !base36_digit(suffix[2]) || !base36_digit(suffix[3]))
         throw std::invalid_argument(
             "Cannot infer an IB database from " + hix.string() +
-            ": expected a .xyz IB field suffix before .hix. "
-            "Supply <IB-database> <index.hix> explicitly.");
+            ": expected a .xyz IB field suffix before " + extension +
+            ". Supply <IB-database> <index-sidecar> explicitly.");
 
     std::error_code ec;
     if (!fs::is_regular_file(field_file, ec))
@@ -44,7 +46,7 @@ inline std::filesystem::path infer_database(const std::filesystem::path& hix) {
             "Cannot infer an IB database from " + hix.string() +
             ": matching field backing file " + field_file.string() +
             " is missing or unreadable. "
-            "Supply <IB-database> <index.hix> explicitly.");
+            "Supply <IB-database> <index-sidecar> explicitly.");
 
     fs::path database = field_file;
     database.replace_extension(); // /path/TEST.006 -> /path/TEST

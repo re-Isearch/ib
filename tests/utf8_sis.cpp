@@ -1,3 +1,4 @@
+#include "utf8_bytes.hxx"
 #include "common.hxx"
 #include "index.hxx"
 #include "fpt.hxx"
@@ -106,7 +107,7 @@ static void comparisons()
 {
   require(SetGlobalCharset("UTF-8"), "set global UTF-8 directly");
   CHARSET utf8("UTF-8");
-  std::vector<std::string> terms = {u8"𐐨", u8"中文", u8"я", u8"λ", u8"ö", u8"é", "z", "cafe", u8"café", "c"};
+  std::vector<std::string> terms = {utf8_bytes(u8"𐐨"), utf8_bytes(u8"中文"), utf8_bytes(u8"я"), utf8_bytes(u8"λ"), utf8_bytes(u8"ö"), utf8_bytes(u8"é"), "z", "cafe", utf8_bytes(u8"café"), "c"};
   std::sort(terms.begin(), terms.end());
   for (size_t i = 0; i < terms.size(); ++i)
     for (size_t j = 0; j < terms.size(); ++j) {
@@ -157,28 +158,28 @@ static void keys_and_lengths()
     std::memcpy(result.data()+1, value.data(), value.size());
     return result;
   };
-  auto query = key(u8"é", 2), stored = term(u8"é");
+  auto query = key(utf8_bytes(u8"é"), 2), stored = term(utf8_bytes(u8"é"));
   require(compare(query.data(), stored.data()) == 0, "exact UTF-8 key requires no trailing sentinel");
-  stored = term(u8"école");
+  stored = term(utf8_bytes(u8"école"));
   require(compare(query.data(), stored.data()) < 0, "exact query rejects a longer UTF-8 word");
   query[0] = 0;
   require(compare(query.data(), stored.data()) == 0, "truncated UTF-8 search matches a prefix");
   query = key(std::string("\xc3", 1), 1);
   require(compare(query.data(), stored.data()) < 0, "mid-sequence exact query is rejected");
-  query = key(u8"école", 6); stored = term(u8"é");
+  query = key(utf8_bytes(u8"école"), 6); stored = term(utf8_bytes(u8"é"));
   require(compare(query.data(), stored.data()) > 0, "short stored word bounds a longer query");
-  for (const std::string text : {u8"café", u8"中文", u8"𐐨", u8"café.rue", u8"foo.école", "0.word"})
+  for (const std::string text : {utf8_bytes(u8"café"), utf8_bytes(u8"中文"), utf8_bytes(u8"𐐨"), utf8_bytes(u8"café.rue"), utf8_bytes(u8"foo.école"), "0.word"})
     require(_ib_UTF8TermLength(bytes(text), text.size()) == text.size(), "term length advances over full UTF-8 characters");
   for (const std::string text : {"0..word", "0__word", "0.&word", "0._word", "0.@word", "0.0"})
     require(_ib_UTF8TermLength(bytes(text), text.size()) == 1,
             "source recovery cannot extend a numeric token through adjacent ASCII punctuation");
-  const std::string followed = u8"café. next";
-  require(_ib_UTF8TermLength(bytes(followed), followed.size()) == std::string(u8"café").size(),
+  const std::string followed = utf8_bytes(u8"café. next");
+  require(_ib_UTF8TermLength(bytes(followed), followed.size()) == std::string(utf8_bytes(u8"café")).size(),
           "trailing punctuation ends a merge term");
   STRING folded;
-  const std::string raw = u8"CAFÉ ЖИЗНЬ";
+  const std::string raw = utf8_bytes(u8"CAFÉ ЖИЗНЬ");
   folded.SetTermLower(bytes(raw), raw.size());
-  require(folded == u8"café жизнь", "merge term preparation preserves continuation bytes and folds complete characters");
+  require(folded == utf8_bytes(u8"café жизнь"), "merge term preparation preserves continuation bytes and folds complete characters");
 }
 
 struct Scratch {
@@ -246,9 +247,9 @@ static void collapse(size_t width, const char *stem)
   Database db(stem);
   INDEX index(&db, db.stem+".inx");
   const std::vector<std::vector<std::string>> chunks = {
-    {"c", "z", u8"abé", u8"café", u8"école", u8"中文", u8"𐐨"},
-    {"ca", "z", u8"abê", u8"ab中", u8"café", u8"ö", u8"λ", u8"𐑀"},
-    {"aa", u8"ab𐐨", u8"caféteria", u8"école", u8"я", u8"中文", u8"𐐨"}
+    {"c", "z", utf8_bytes(u8"abé"), utf8_bytes(u8"café"), utf8_bytes(u8"école"), utf8_bytes(u8"中文"), utf8_bytes(u8"𐐨")},
+    {"ca", "z", utf8_bytes(u8"abê"), utf8_bytes(u8"ab中"), utf8_bytes(u8"café"), utf8_bytes(u8"ö"), utf8_bytes(u8"λ"), utf8_bytes(u8"𐑀")},
+    {"aa", utf8_bytes(u8"ab𐐨"), utf8_bytes(u8"caféteria"), utf8_bytes(u8"école"), utf8_bytes(u8"я"), utf8_bytes(u8"中文"), utf8_bytes(u8"𐐨")}
   };
   Rows expected;
   GPTYPE gp = 100;
@@ -292,7 +293,7 @@ static void writer()
   INDEX index(&db, "writer.inx");
   FILE *fp = fopen("writer.keys", "w+b");
   require(fp != nullptr, "open SIS writer fixture");
-  const std::vector<std::string> words = {"z", u8"café", u8"école", u8"中文", u8"𐐨"};
+  const std::vector<std::string> words = {"z", utf8_bytes(u8"café"), utf8_bytes(u8"école"), utf8_bytes(u8"中文"), utf8_bytes(u8"𐐨")};
   std::vector<std::string> ordered(words);
   std::sort(ordered.begin(), ordered.end());
   for (const auto& word : ordered) index.SisWrite(STRING(word.c_str()), fp);
@@ -315,7 +316,7 @@ static void differing_widths()
 {
   Database db("widths");
   INDEX index(&db, "widths.inx");
-  const Rows rows = {{u8"é", {1}}};
+  const Rows rows = {{utf8_bytes(u8"é"), {1}}};
   partition(index, db, 1, 2, rows);
   partition(index, db, 2, 3, rows);
   require(db.mdt.SetIndexNum(2), "set mixed-width partition metadata");
@@ -363,14 +364,14 @@ static void indirect_and_dump()
   SetGlobalCharset("UTF-8");
   SourceIndex fixture("source-utf8",3);
   fixture.add("abCAR","abcar"); // Same SIS prefix, descending full term order is valid.
-  fixture.add(u8"abCAFÉ\u00a0ignored",u8"abcafé");
-  fixture.add(u8"abcafé",u8"abcafé","outside-the-record");
-  fixture.add(u8"abE\u0301COLE",std::string("abe\1\1cole"));
-  fixture.add(u8"abfoo.école",u8"abfoo.école");
-  fixture.add(u8"abTAIL\u00d7ignored","abtail");
-  fixture.add(u8"abЖИЗНЬ",u8"abжизнь");
-  fixture.add(u8"ab中文",u8"ab中文");
-  fixture.add(u8"ab\U0001E900",u8"ab\U0001E922"); // Four-byte case mapping at record end.
+  fixture.add(utf8_bytes(u8"abCAFÉ\u00a0ignored"),utf8_bytes(u8"abcafé"));
+  fixture.add(utf8_bytes(u8"abcafé"),utf8_bytes(u8"abcafé"),"outside-the-record");
+  fixture.add(utf8_bytes(u8"abE\u0301COLE"),std::string("abe\1\1cole"));
+  fixture.add(utf8_bytes(u8"abfoo.école"),utf8_bytes(u8"abfoo.école"));
+  fixture.add(utf8_bytes(u8"abTAIL\u00d7ignored"),"abtail");
+  fixture.add(utf8_bytes(u8"abЖИЗНЬ"),utf8_bytes(u8"abжизнь"));
+  fixture.add(utf8_bytes(u8"ab中文"),utf8_bytes(u8"ab中文"));
+  fixture.add(utf8_bytes(u8"ab\U0001E900"),utf8_bytes(u8"ab\U0001E922")); // Four-byte case mapping at record end.
   fixture.add(std::string("abcut\xc3"),"abcut");
   fixture.add(std::string("abcut\xe4\xb8"),"abcut");
   fixture.add(std::string("abcut\xf0\x90\x90"),"abcut");
@@ -380,7 +381,7 @@ static void indirect_and_dump()
   std::ostringstream dump;
   require(fixture.index.Dump(0,dump,false) == 0, "valid UTF-8 source postings pass Dump");
   require(GetGlobalCharset() == Charset2Id("ISO-8859-1"), "Dump restores its caller's charset");
-  for (const auto& text : {u8"abCAFÉ",u8"abЖИЗНЬ",u8"ab中文",u8"ab\U0001E900",u8"abE\u0301COLE"})
+  for (const auto& text : {utf8_bytes(u8"abCAFÉ"),utf8_bytes(u8"abЖИЗНЬ"),utf8_bytes(u8"ab中文"),utf8_bytes(u8"ab\U0001E900"),utf8_bytes(u8"abE\u0301COLE")})
     require(dump.str().find(text) != std::string::npos, "Dump preserves complete original UTF-8 display text");
   require(dump.str().find("ignored") == std::string::npos, "Unicode separators terminate displayed terms");
   require(dump.str().find("outside-the-record") == std::string::npos, "indirect reads stop at inclusive record end");
@@ -396,8 +397,8 @@ static void indirect_and_dump()
 
   SourceIndex boundary("source-boundary",StringCompLength);
   const std::string prefix(StringCompLength-1,'a');
-  boundary.add(prefix+u8"Ёfirst",prefix+u8"ёfirst");
-  boundary.add(prefix+u8"ёsecond",prefix+u8"ёsecond");
+  boundary.add(prefix+utf8_bytes(u8"Ёfirst"),prefix+utf8_bytes(u8"ёfirst"));
+  boundary.add(prefix+utf8_bytes(u8"ёsecond"),prefix+utf8_bytes(u8"ёsecond"));
   boundary.publish();
   std::ostringstream bounded;
   require(boundary.index.Dump(0,bounded,false) == 0,
@@ -411,7 +412,7 @@ static void indirect_and_dump()
   }
 
   SourceIndex lexical("source-order",20);
-  lexical.add(u8"êcole",u8"êcole"); lexical.add(u8"école",u8"école");
+  lexical.add(utf8_bytes(u8"êcole"),utf8_bytes(u8"êcole")); lexical.add(utf8_bytes(u8"école"),utf8_bytes(u8"école"));
   lexical.publish();
   // Reverse the stored keys and their posting groups, keeping endpoints valid.
   FILE *sis = fopen(lexical.db.ComposeDbFn(DbExtDict)+".1","r+b");
@@ -432,8 +433,8 @@ static void indirect_and_dump()
   std::ostringstream errors;
   require(lexical.index.Dump(0,errors,true) == 1 && errors.str().find("term order") != std::string::npos,
           "Dump detects stored Unicode ordering errors beyond the first byte");
-  require(errors.str().find(u8"StoredKey=\"école\"") != std::string::npos &&
-          errors.str().find(u8"PreviousKey=\"êcole\"") != std::string::npos,
+  require(errors.str().find(utf8_bytes(u8"StoredKey=\"école\"")) != std::string::npos &&
+          errors.str().find(utf8_bytes(u8"PreviousKey=\"êcole\"")) != std::string::npos,
           "dictionary order diagnostics identify both stored keys");
 
   SourceIndex prefixPostings("source-prefix-postings",3);
@@ -447,7 +448,7 @@ static void indirect_and_dump()
           "skipping postings still selects the correct SIS range");
 
   SourceIndex postings("source-postings",20);
-  postings.add(u8"ÉCOLE",u8"école"); postings.add(u8"école",u8"école");
+  postings.add(utf8_bytes(u8"ÉCOLE"),utf8_bytes(u8"école")); postings.add(utf8_bytes(u8"école"),utf8_bytes(u8"école"));
   auto& bucket = postings.rows.begin()->second;
   std::reverse(bucket.begin(),bucket.end());
   postings.publish();
@@ -551,7 +552,7 @@ static void literal_phrase_source_verification()
   SetGlobalCharset("UTF-8");
   SourceIndex fixture("literal-phrase-utf8", 3);
   const std::vector<std::string> text = {
-    u8"LA DÉFENSE", u8"La Défense", u8"La   Défense", u8"La défonse"
+    utf8_bytes(u8"LA DÉFENSE"), utf8_bytes(u8"La Défense"), utf8_bytes(u8"La   Défense"), utf8_bytes(u8"La défonse")
   };
   std::vector<GPTYPE> starts;
   std::map<GPTYPE, GPTYPE> expectedEnds;
@@ -585,10 +586,10 @@ static void literal_phrase_source_verification()
     require(actualStarts == std::set<GPTYPE>(expected.begin(), expected.end()),
             "literal phrase hit coordinates start at the first source word");
   };
-  check(u8"La Défense", {starts[0], starts[1], starts[2]});
-  check(u8"LA DÉFENSE", {starts[0], starts[1], starts[2]});
-  check(u8"La défonse", {starts[3]});
-  check(u8"La Défencé", {});
+  check(utf8_bytes(u8"La Défense"), {starts[0], starts[1], starts[2]});
+  check(utf8_bytes(u8"LA DÉFENSE"), {starts[0], starts[1], starts[2]});
+  check(utf8_bytes(u8"La défonse"), {starts[3]});
+  check(utf8_bytes(u8"La Défencé"), {});
 
   // '=' must remain original-byte exact, with no UTF-8 source folding.
   const auto checkCaseSensitive = [&](const char *phrase, GPTYPE expected) {
@@ -601,8 +602,8 @@ static void literal_phrase_source_verification()
       found = found || hit.GetFieldStart() == expected;
     require(found, "case-sensitive literal retains original coordinates");
   };
-  checkCaseSensitive(u8"La Défense", starts[1]);
-  checkCaseSensitive(u8"LA DÉFENSE", starts[0]);
+  checkCaseSensitive(utf8_bytes(u8"La Défense"), starts[1]);
+  checkCaseSensitive(utf8_bytes(u8"LA DÉFENSE"), starts[0]);
 }
 
 // A common phrase anchor must not produce false hits or incorrect evidence.
@@ -724,7 +725,7 @@ static void shared_ingestion_check()
   require(queue != nullptr, "create shared tokenizer ingestion queue");
   for (size_t i = 0; i < 3; ++i) {
     const STRING filename = db.stem+STRING().form("-%u.json",unsigned(i));
-    std::string source = u8"{\"text\":\"0—X 00−Y 000∞ 0000€ 000m₀ 0\",\"number\":0.001,\"filler\":\"";
+    std::string source = utf8_bytes(u8"{\"text\":\"0—X 00−Y 000∞ 0000€ 000m₀ 0\",\"number\":0.001,\"filler\":\"");
     for (size_t j = 0; j < 64; ++j) source += "z ";
     source += "\"}\n";
     source.resize(8192,' ');
@@ -816,9 +817,9 @@ static void latin1_misencoded_ingestion_check()
   require(queue != nullptr, "create misencoded ingestion queue");
   for (size_t i = 0; i < 4; ++i) {
     const STRING filename = db.stem+STRING().form("-%u.txt",unsigned(i));
-    std::string source = u8"alpha café école über ñandú 日本語 Ελληνικά zulu ";
-    source += u8"À È É Ð Ñ Ö Ø Þ à è é ð ñ ö ø þ ";
-    for (size_t j = 0; j < 100; ++j) source += u8"café élan zulu ";
+    std::string source = utf8_bytes(u8"alpha café école über ñandú 日本語 Ελληνικά zulu ");
+    source += utf8_bytes(u8"À È É Ð Ñ Ö Ø Þ à è é ð ñ ö ø þ ");
+    for (size_t j = 0; j < 100; ++j) source += utf8_bytes(u8"café élan zulu ");
     source.resize(8192,' ');
     std::ofstream file(filename.c_str(),std::ios::binary);
     file.write(source.data(),std::streamsize(source.size()));
@@ -938,7 +939,7 @@ static void sgml_getterm_differential_fixtures()
     "<LINE>Attenuated herpesviruses and vaccines</LINE>",
     "<LINE>&amp;c. &amp;foobar foo&amp;bar &amp;&amp;word</LINE>",
     "<LINE>&#38;foobar foo&#46;bar alpha&#32;beta &#233;COLE</LINE>",
-    u8"<LINE>CAFÉ café ЖИЗНЬ 中文 𐐨 a\u0301 e\u0301</LINE>",
+    utf8_bytes(u8"<LINE>CAFÉ café ЖИЗНЬ 中文 𐐨 a\u0301 e\u0301</LINE>"),
     "<LINE>A&moon B&bogus; C&quot;quoted&quot; Z</LINE>",
     "<LINE>" + std::string(250, 'z') + "word</LINE>",
     "<LINE>" + std::string(160, 'x') + "&amp;word</LINE>",
@@ -947,7 +948,7 @@ static void sgml_getterm_differential_fixtures()
     "<LINE>" + [] { std::string run; for (int i=0;i<180;++i) run += "&amp;"; return run; }() + "word</LINE>",
     std::string("<LINE>") + "abc &amp; def",
     std::string("<LINE>") + "abc &amp;",
-    std::string("<LINE>") + u8"é",
+    std::string("<LINE>") + utf8_bytes(u8"é"),
     std::string("<LINE>") + "a",
     "&amp;",
     "a",
