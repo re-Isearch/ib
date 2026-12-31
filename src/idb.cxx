@@ -2672,7 +2672,7 @@ void IDB::SetIndexingMemory(const size_t MemorySize, bool Force)
 
   // 4. METRICS & STATE LOGGING
   if (IndexingMemory > freeRAM) {
-    message_log(LOG_WARN, "Warning: Indexing target (%lu MB) is higher than current free RAM (%lu MB). System will swap.", 
+    message_log(LOG_WARN, "Warning: Indexing target (%lu MB) is higher than current free RAM (%lu MB). System may swap if the indexing memory target is reached.", 
                 IndexingMemory / (1L<<20), freeRAM / (1L<<20));
   } else {
     message_log(LOG_INFO, "Indexing memory pool configured successfully: %lu MB (%lu pages).", 
