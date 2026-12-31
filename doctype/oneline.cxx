@@ -8,6 +8,7 @@ Author:      Erik Scott, Scott Technologies, Inc.
 */
 
 #include <ctype.h>
+#include <cstring>
 #include "oneline.hxx"
 
 ONELINE::ONELINE(PIDBOBJ DbParent, const STRING& Name) :

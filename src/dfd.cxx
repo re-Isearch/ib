@@ -5,6 +5,7 @@ File:		dfd.cxx
 Description:	Class DFD - Data Field Definition
 @@@*/
 
+#include <cstdint>
 #include "common.hxx"
 #include "dfd.hxx"
 
