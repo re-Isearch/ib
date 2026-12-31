@@ -1,5 +1,11 @@
 ## This is the respositiory for re-Isearch.
 
+### Releases
+
+**[IB — corequarry-v1.0.0-rc.1](https://github.com/re-Isearch/ib/releases/tag/corequarry-v1.0.0-rc.1)** is the integration-tested source pre-release of IB (re-Isearch). The release notes include standalone lexical build instructions and the validated integrated build configuration.
+
+See the parent [CoreQuarry v1.0.0-rc.1 release](https://github.com/re-Isearch/CoreQuarry/releases/tag/v1.0.0-rc.1) for exact component pins, build instructions and integration regression results. Use the tagged snapshot to reproduce that release; `main` is the ongoing development branch and may differ.
+
 For configuring per-index **PEER/SIBLING structural-container field eligibility**
 without reindexing, including bundled Cirrus Wikipedia and US Patent Green Book
 recipes, see [PEER/SIBLING field policies and Iutil recipes](docs/PeerFieldPolicy.md).
