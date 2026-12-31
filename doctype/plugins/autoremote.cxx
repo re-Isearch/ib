@@ -53,8 +53,9 @@ input
 #include "record.hxx"
 #include "doc_conf.hxx"
 #include "autodetect.hxx"
+#include "mirror_http.hxx"
+#include "mirror_file.hxx"
 
-#include <httplib.h>
 #include <iostream>
 
 #include <string>
@@ -64,9 +65,9 @@ input
 
 
 // Configuration secion
-static const char *ipfs_gateway = "https://ipfs.io";
-static const char *btfs_gateway = "https://gateway.btfs.io";
-static const char *efs_gateway  = "http://exodus.exodao.net";
+static const char *ipfs_gateway = ib_mirror::default_gateway("ipfs");
+static const char *btfs_gateway = ib_mirror::default_gateway("btfs");
+static const char *efs_gateway  = ib_mirror::default_gateway("efs");
 // End configuration section
 
 
@@ -83,7 +84,6 @@ static const char *efs_gateway  = "http://exodus.exodao.net";
 //
 //
 static const STRING ThisDoctype    ("AUTOREMOTE");
-static const STRING DocParent      ("AUTODETECT");
 static const STRING GatewaySection ("Gateways");
 static const STRING RootSection    ("BASE");
 
@@ -104,6 +104,7 @@ public:
           Db->ProfileWriteString(Doctype, RootSection, DocumentRoot);
 	  message_log (LOG_INFO, "Setting crawl base to \"%s\"", DocumentRoot.c_str());
 	}
+	DocumentRoot = ExpandFileSpec(DocumentRoot);
 	Db->SetMirrorBaseDirectory(DocumentRoot);
 
 	IPFS_gateway = DbParent->ProfileGetString(GatewaySection, "IPFS");
@@ -137,7 +138,7 @@ public:
 Index time Options:\n\
 CERT\t// Specifies the path to the ca_cert_file should it be used\n\
 %s\t// Specifies the crawl base of the fetched URL tree (root) files are downloaded into\n\
-\tBASE/<protocol>/..  This can also be specified in the doctype.ini as BASE=dir in the\n\
+\tBASE/<protocol>/.ib-mirror-v2/..  (legacy paths remain readable). This can also be specified in the doctype.ini as BASE=dir in the\n\
 \t[General] section. Once set and used it should never be changed as the search depends upon\n\
 \tthe layout to reconstruct the URLs.\n\
 NOTE: if not set it uses <db>%s/ and sets the %s accordingly.\n\n\
@@ -175,22 +176,14 @@ NOTE: For remote file://host/path it assumes AFS under /afs/host/path",
      RECORD newRecord (FileRecord);
      newRecord.SetDocumentType(doctype);
 
-     message_log(LOG_DEBUG, "AUTOREMOTE::ParseRecords got \"%s\"", s.c_str());
-
      if (s.Search("://") == 0) {
 	// Not URL so local
 	Db->ParseRecords(newRecord);
 	return;
      }
 
-     // Strip trailing /.
-     if (s.Last() == '.' && s.Last(1) == '/')
-	s.RemoveLast(2);
-
-     // Now we need to fetch and push into queue 
-     int depth = 0;
-
-     if (fetch(s.c_str(), newRecord, &depth))
+     // Parse, fetch and queue the canonical resource.
+     if (fetch(s.c_str(), newRecord))
        {
          // Got it
 	 Db->ParseRecords(newRecord);
@@ -199,8 +192,7 @@ NOTE: For remote file://host/path it assumes AFS under /afs/host/path",
 
    ~ IBDOC_AUTOREMOTE() { }
 private:
-   bool          fetch(const char *url, RECORD& record, int *depth = NULL);
-   bool          fetch(const std::string &filepath, const std::string& site, const std::string& file, RECORD& record, int *depth);
+   bool          fetch(const char *url, RECORD& record);
 
    STRING        DocumentRoot;
    STRING        IPFS_gateway; // the IPFS Gateway
@@ -210,127 +202,6 @@ private:
    STRING        desc; // the description
 
 };
-
-
-struct Uri
-{
-public:
-std::string QueryString, path, protocol, host, port;
-
-static Uri Parse(const std::string &uri)
-{
-    Uri result;
-
-    result.path = "/";
-    result.protocol = "http";
-
-    typedef std::string::const_iterator iterator_t;
-
-    if (uri.length() == 0)
-        return result;
-
-    iterator_t uriEnd = uri.end();
-
-    // get query start
-    iterator_t queryStart = std::find(uri.begin(), uriEnd, '?');
-
-    // protocol
-    iterator_t protocolStart = uri.begin();
-    iterator_t protocolEnd = std::find(protocolStart, uriEnd, ':');            //"://");
-
-    if (protocolEnd != uriEnd)
-    {
-        std::string prot = &*(protocolEnd);
-        if ((prot.length() > 3) && (prot.substr(0, 3) == "://"))
-        {
-            result.protocol = std::string(protocolStart, protocolEnd);
-            protocolEnd += 3;   //      ://
-        }
-        else
-            protocolEnd = uri.begin();  // no protocol
-    }
-    else
-        protocolEnd = uri.begin();  // no protocol
-
-    // host
-    iterator_t hostStart = protocolEnd;
-    iterator_t pathStart = std::find(hostStart, uriEnd, '/');  // get pathStart
-
-    iterator_t hostEnd = std::find(protocolEnd,
-        (pathStart != uriEnd) ? pathStart : queryStart,
-        ':');  // check for port
-
-    result.host = std::string(hostStart, hostEnd);
-
-    // port
-    if ((hostEnd != uriEnd) && ((&*(hostEnd))[0] == ':'))  // we have a port
-    {
-        hostEnd++;
-        iterator_t portEnd = (pathStart != uriEnd) ? pathStart : queryStart;
-        result.port = std::string(hostEnd, portEnd);
-    }
-
-    // path
-    if (pathStart != uriEnd)
-        result.path = std::string(pathStart, queryStart);
-
-    // query
-    if (queryStart != uriEnd)
-        result.QueryString = std::string(queryStart, uri.end());
-
-    return result;
-
-}   // Parse
-};  // uri
-
-
-
-#if 0
-static int do_mkdir(const char *path, mode_t mode)
-{
-    struct stat     st;
-    int             status = 0;
-
-    if (stat(path, &st) != 0)
-    {
-        if (mkdir(path, mode) != 0 && errno != EEXIST)
-            status = -1;
-    }
-    else if (!S_ISDIR(st.st_mode))
-    {
-        errno = ENOTDIR;
-        status = -1;
-    }
-
-    return(status);
-}
-
-static int mkpath(const char *path, mode_t mode)
-{
-    char           *pp;
-    char           *sp;
-    int             status;
-    char           *copypath = strdup(path);
-
-    status = 0;
-    pp = copypath;
-    while (status == 0 && (sp = strchr(pp, '/')) != 0)
-    {
-        if (sp != pp)
-        {
-            /* Neither root nor double slash in path */
-            *sp = '\0';
-            status = do_mkdir(copypath, mode);
-            *sp = '/';
-        }
-        pp = sp + 1;
-    }
-    if (status == 0)
-        status = do_mkdir(path, mode);
-    free(copypath);
-    return (status);
-}
-#endif
 
 
 static const char *metatags[] = {
@@ -345,211 +216,134 @@ static const char *metatags[] = {
 } ;
 
 
-// Note IPFS keys can be long as 
+// Note IPFS keys can be long as
 // Qme7ss3ARVgxv6rXqVPiiikMJ8u2NLgimgszg13pYriDKEoiu
 
 
-bool  IBDOC_AUTOREMOTE::fetch(const std::string& filepath,	
-	const std::string& site, const std::string& file, RECORD& record, int *depth)
+bool IBDOC_AUTOREMOTE::fetch(const char *url, RECORD& record)
 {
-  httplib::Client cli(site);
-
-  // Timeout in seconds
-  // cli.set_connection_timeout(20);
-
-
-  if (!CA_CERT_FILE.IsEmpty()) {
-    cli.set_ca_cert_path(CA_CERT_FILE.c_str());
-    cli.enable_server_certificate_verification(true);
-  } else // Turn off SSL certificate verification
-    cli.enable_server_certificate_verification(false);
-
-
-  // We need to track depth so that we don't end up in a recursive
-  // merry go round
-  if (depth && *depth > 30) {
-    message_log (LOG_ERROR, "URL Recursive re-direction exceeded (%d). Skipping.", *depth);
-    return false;
-  }
-
-  // std::cerr << "SITE: " << site << std::endl;
-  // std::cerr << "Want file: " << file << std::endl;
-  if (auto res = cli.Get(file)) {
-    std::string meta = res->get_header_value("Content-location");
-    if (!meta.empty()) {
-      message_log (LOG_DEBUG, "New location %s", meta.c_str());
-      return fetch(meta.c_str(), record, depth);
+  const auto resource = ib_mirror::parse_url(url);
+  if (!resource)
+    {
+      message_log(LOG_ERROR, "AUTOREMOTE: invalid or unsupported URL");
+      return false;
     }
-    meta = res->get_header_value("Location");
-    if (!meta.empty()) {
-      message_log (LOG_DEBUG, "New location %s%s", site.c_str(), meta.c_str());
-      return fetch((site + meta).c_str(), record, depth);
+  const auto& u = *resource;
+  if (u.scheme == "file")
+    {
+      // Preserve direct local and historical AFS access; these are not mirrors.
+      if (!u.query.empty()) return false;
+      if (u.host.empty() || ib_mirror::lower_ascii(u.host) == "localhost")
+        { record.SetFullFileName(u.path.c_str()); return true; }
+      if (Exists("/afs"))
+        {
+          STRING path("/afs/");
+          path << u.host.c_str() << u.path.c_str();
+          record.SetFullFileName(path);
+          return true;
+        }
+      return false;
     }
 
-
-    for (size_t i=0; metatags[i]; i++) {
-       meta = res->get_header_value(metatags[i]);
-       if (meta.length()) {
-	const STRING value (meta.c_str());
-	switch (i) {
-	  case 6: record.SetLanguage(value); break;
-	  case 5: record.SetDateModified(value); break;
-	  case 4: record.SetDate(value); break;
-	  case 3: record.SetDateExpires(value); break;
-	  // Special case with ETag: we only use it if has not yet
-	  // been used.
-	  case 2: // ETag may be a good place to build a key...
-		  // unsigned k = site.Hash();
-		  if (value.GetLength() > DocumentKeySize ) { 
-		    // Need to re-encode
-		    // TODO
-		  }
-		  if (Db->MdtLookupKey (value) == 0) record.SetKey(value);
-		  break;
-	}
-     	 // os << metatags[i] << ": " << meta << std::endl;
-       }
+  auto transport = resource;
+  const bool gateway = ib_mirror::gateway_scheme(u.scheme);
+  if (gateway)
+    {
+      const STRING& endpoint = u.scheme == "btfs" ? BTFS_gateway :
+                               u.scheme == "efs" ? EFS_gateway : IPFS_gateway;
+      // IPNS uses the IPFS gateway, not EFS. Mirror identity is the
+      // original protocol and resource, never the gateway's HTTP URL.
+      transport = ib_mirror::gateway_url(u, endpoint.c_str());
+    }
+  if (!transport || !ib_mirror::web_scheme(transport->scheme))
+    {
+      message_log(LOG_ERROR, "AUTOREMOTE: no supported gateway for %s", u.scheme.c_str());
+      return false;
     }
 
-    std::ofstream os;
-    os.open (filepath, std::ofstream::out | std::ofstream::app);
-    os << res->body << std::endl; // Make sure we have a trailing new line
-  } else {
-    message_log (LOG_ERROR, "Gateway http/https protocol failure. Error code %d",  res.error());
-    return false;
-  }
-  return true;
-}
-
-
-bool  IBDOC_AUTOREMOTE::fetch(const char *url, RECORD& record, int *depth)
-{
-   Uri u = Uri::Parse (url);
-
-   if (depth) (*depth)++;
-
-   std::string output_name = DocumentRoot.c_str();
-  
-   if (output_name.empty() || output_name.back() != '/')
-     output_name.append("/");
-   if (u.protocol == "http" || u.protocol == "https")
-     output_name.append(ib_mirror::http_mirror_dir(u.protocol, u.host, u.port));
-   else {
-     output_name.append(u.protocol);
-     output_name.append("/");
-     output_name.append(u.host);
-   }
-
-   std::string site;
-
-   // std::cerr << "u.protocol = \"" << u.protocol << "\"" << std::endl;   
-
-   // IPFS and BTFS are special cases which we rewrite to go through
-   // a gateway to fetch the resource BUT store on the disk 
-   if ((u.protocol == "ipfs") || (u.protocol == "btfs") || (u.protocol == "ipns") ||
-	u.protocol == "efs") {
-
-      // These protocols are adresses to immutable resources (save ipns)
-      site = (u.protocol == "btfs" ? BTFS_gateway.c_str() :
-	u.protocol == "ipfs" ? IPFS_gateway.c_str() : EFS_gateway.c_str() );
-      std::string path = u.path;
-
-      // std::string depot = DocumentRoot.c_str();
-      // // such as  depot.append("/ipfs/");
-      // depot.append("/");
-      // depot.append(u.protocol);
-      // depot.append("/");
-      // if (mkpath(depot.c_str(), 0777) != 0)
-      //   return false;
-
-      // such as u.path = "/ipfs/";
-      u.path = "/";
-      u.path.append(u.protocol);
-      u.path.append("/");
-
-      u.path.append(u.host);
-      if (!path.empty() && path != "/") {
-	u.path.append(path);
-	output_name.append(path);
-      }
-
-      std::string key = u.host; // the base58 key
-
-      if (FileExists(output_name.c_str()) && u.protocol != "ipns") {
-	message_log (LOG_INFO, "Immutable resource %s already fetched.", key.c_str());
-	if (Db->MdtLookupKey (key.c_str())) {
-	  message_log (LOG_DEBUG, "Resource %s already in index", key.c_str());
-	  return false; // Don't fetch again 
-	}
-	// File exists but not in db?
-	record.SetKey(key.c_str());
-	record.SetFullFileName (output_name.c_str());
-	record.SetDocumentType(DocParent);
-        AUTODETECT::ParseRecords(record);
-	return false;
-      }
-      if (!MkDirs(output_name.c_str(), 0777)) {
-	  message_log (LOG_ERROR, "Could not create dirs for %s. %s", output_name.c_str(),
-			  errno == EEXIST ? "File in the way." : strerror(errno));
-	  return false; // could not make ; 
-      }
-      record.SetKey(key.c_str()); // Set the key to hash
-   } else if (u.protocol == "http" || u.protocol == "https"){
-      site = u.protocol;
-	// // make sure we can write to the path
-	// if (mkpath(output_name.c_str(), 0777) != 0)
-	// 	return false; // could not create path
-      if (u.path.empty() || u.path == "/")
-        output_name.append("/_._.html"); // default instead of index.html as they may differ
+  const std::string base = DocumentRoot.c_str();
+  const auto output = ib_mirror::local_path(base, ib_mirror::mirror_path(u));
+  if (!ib_mirror::contained_path(base, output))
+    {
+      message_log(LOG_ERROR, "AUTOREMOTE: unsafe mirror filename");
+      return false;
+    }
+  const bool immutable = gateway && u.scheme != "ipns";
+  // Retain the traditional key for a bare immutable identifier; distinct
+  // paths and queries must have their own index identities.
+  const bool bare = immutable && u.path.empty() && u.query.empty() && u.port.empty();
+  if (bare && record.GetKey().IsEmpty() && u.host.size() <= DocumentKeySize)
+    {
+      const STRING key(u.host.c_str());
+      if (!Db || !Db->MdtLookupKey(key))
+        record.SetKey(key);
       else
-        output_name.append(u.path);
+        {
+          RESULT previous;
+          if (Db->KeyLookup(key, &previous))
+            {
+              const STRING name = previous.GetFullFileName();
+              const auto relative = ib_mirror::relative_to_root(name.c_str(), base);
+              const auto previous_url = ib_mirror::parse_url(ib_mirror::url_from_path(relative));
+              if (previous_url && previous_url->canonical() == u.canonical())
+                record.SetKey(key);
+            }
+        }
+    }
+  if (immutable && FileExists(output.c_str()))
+    {
+      if (Db && !record.GetKey().IsEmpty())
+        {
+          RESULT previous;
+          if (Db->KeyLookup(record.GetKey(), &previous) &&
+              previous.GetFullFileName() == output.c_str()) return false;
+        }
+      record.SetFullFileName(output.c_str());
+      return true;
+    }
 
-      if (!MkDirs(output_name.c_str(), 0777))
-	return false; // could not make ; 
-
-      if (!site.empty()) site.append("://");
-      site.append(u.host);
-       if (!u.port.empty()) {
-         site.append(":");
-         site.append(u.port);
-       }
-   } else if (u.protocol == "file") {
-     // file:///X, file:/X and file://localhost/X -> /x
-     // while file://host/X we don't support now....
-     if (u.host.empty() || u.host == "localhost") {
-	record.SetFullFileName (u.path.c_str());
-	return true;
-     }
-     // We shall assume Andrew file system and map to /afs/hostname/path
-     if (Exists("/afs")) {
-	STRING path("/afs/");		     
-	path << u.host.c_str() << u.path.c_str();
-	message_log (LOG_DEBUG, "Transfers via file:://%s mapped to AFS %s", u.host.c_str(), path.c_str());
-	record.SetFullFileName (path);
-	return true;
-     }
-     return false;
-   } else {
-#if 0
-     STRING gateway = DbParent->ProfileGetString(GatewaySection, u.protocol);
-     if (gateway.IsEmpty()) {
-	message_log(LOG_ERROR,"Protocol \"%s\" is not (yet) supported! Skipping.", u.protocol.c_str());
-	return false;
-     }
-
-#endif
-     message_log(LOG_ERROR,"Protocol \"%s\" is not (yet) supported! Skipping.", u.protocol.c_str());
-     return false;
-   }
-
-   // std::cerr << "Output rewrite = " << output_name << std::endl;
-
-   record.SetFullFileName (output_name.c_str());
-
-   // std::cerr << "Fetching site: " << site << "  into " << output_name << std::endl;
-   // std::cerr  << "Path: " << u.path << std::endl;
-
-  return  fetch(output_name, site, u.path, record, depth);
+  if (!MkDirs(output.c_str(), 0777) || !ib_mirror::contained_path(base, output))
+    {
+      message_log(LOG_ERROR|LOG_ERRNO, "AUTOREMOTE: could not create mirror directories");
+      return false;
+    }
+  std::string error;
+  auto response = ib_mirror::fetch_http(*transport, error, CA_CERT_FILE.c_str(),
+                                        !CA_CERT_FILE.IsEmpty());
+  if (!response)
+    {
+      message_log(LOG_ERROR, "AUTOREMOTE: %s", error.c_str());
+      return false;
+    }
+  // Binary-safe replacement, not append (no extra newline; no partial or
+  // error response committed as a successful cached document).
+  ib_mirror::CacheFile file(base, output);
+  if (!file.get() ||
+      std::fwrite(response->body.data(), 1, response->body.size(), file.get()) != response->body.size() ||
+      !file.commit())
+    {
+      message_log(LOG_ERROR|LOG_ERRNO, "AUTOREMOTE: could not write mirror document");
+      return false;
+    }
+  record.SetFullFileName(output.c_str());
+  for (size_t i = 0; metatags[i]; ++i)
+    {
+      const auto meta = response->get_header_value(metatags[i]);
+      if (meta.empty()) continue;
+      const STRING value(meta.c_str());
+      switch (i)
+        {
+        case 6: record.SetLanguage(value); break;
+        case 5: record.SetDateModified(value); break;
+        case 4: record.SetDate(value); break;
+        case 3: record.SetDateExpires(value); break;
+        case 2:
+          if (record.GetKey().IsEmpty() && Db && value.GetLength() <= DocumentKeySize &&
+              Db->MdtLookupKey(value) == 0) record.SetKey(value);
+          break;
+        }
+    }
+  return true;
 }
 
 

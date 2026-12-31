@@ -10,6 +10,7 @@ Description:	Cache & cache entry class
 // Remote/local document caching
 //
 #include "rldcache.hxx"
+#include "mirror_file.hxx"
 
 FILE *rldcache_log;
 int   GPid;
@@ -411,48 +412,19 @@ Notes:  If the item is in the cache, the related file is opened and
 FILE*
 RLDCACHE::Fopen(const STRING& Name, const char* mode)
 {
-  FILE        *fp;
-  RLDENTRY    *Entry;
-  bool         InCache;
+  // A local file is not a cache destination.
+  if (!isUrl(Name)) return fopen(Name.c_str(), mode);
 
-  // Do we already have the requested URL (or filename) in cache?
-  Entry = GetEntryByName(Name);
-  if (Entry == NULL_RLDENTRY) {
-    Entry = GetFile(Name);
-    //    cerr << "Retrieved " << Name << " remotely (from Internet).";
-
-  } else {
-    //    cerr << "Retrieved " << Name << " locally (from cache).";
-    // We got the entry, now see if it is valid.
-    STRING LocalFileName;
-    CHR *pLocalFileName;
-    struct stat Stats;
-
-    // First, see if the file still exists in the local directory
-    LocalFileName = Entry->GetFileName();
-    pLocalFileName = LocalFileName.NewCString();
-
-    // stat the file
-    if (stat(pLocalFileName, &Stats) != 0) {
-      // not found - go get a fresh copy
-      Entry = GetFile(Name);
-      if (Entry == NULL_RLDENTRY)
-	return (FILE *)NULL;
+  RLDENTRY* entry = GetEntryByName(Name);
+  if (entry && (!FileExists(entry->GetFileName()) || entry->Expired(TTL)))
+    {
+      delete entry;
+      entry = NULL_RLDENTRY;
     }
-
-    if (Entry->Expired(TTL)) {
-      Entry = GetFile(Name);
-      if (Entry == NULL_RLDENTRY)
-	return (FILE *)NULL;
-    }
-  }
-
-  // If the entry has expired and hasn't been freshened, we will have
-  // a NULL entry here
-  if (Entry == NULL_RLDENTRY)
-    return (FILE *)NULL;
-
-  fp = Entry->OpenFile(mode);
+  if (!entry) entry = GetFile(Name);
+  if (!entry) return NULL;
+  FILE* fp = entry->OpenFile(mode);
+  delete entry;
   return fp;
 }
 
@@ -472,77 +444,44 @@ Notes:	If you want the entire document, request a Count of -1
 */
 RLDENTRY* RLDCACHE::GetFile(const STRING& URL)
 {
-  RLDENTRY    *NewEntry;
-  FILE        *fp;
-  time_t    CurTime;
-  size_t    Len;
-  INT          err, State;
-  STRING       TmpName;
-  STRING       sPath,sFile;
-  STRINGINDEX  n;
+  RLDENTRY* NewEntry;
+  time_t CurTime;
+  if (!isUrl(URL))
+    return FileExists(URL) ? new RLDENTRY(URL, URL, time(NULL)) : NULL_RLDENTRY;
 
-  cerr << "GetFIle  " << URL << endl;
-
-  // Convert the URL to a local file name in the cache path
-  //  n = URL.Search(':');
-  n = URL.Search("://");
-  if (n > 0)
-    TmpName = UrlToFile(Path,URL);
-  else
-    TmpName = URL;
-
-  // Strip out the path part of the name to see if that path exists, and
-  // create it if it does not.
-  sPath = TmpName;
-  sFile = TmpName;
-  n = sPath.SearchReverse('/'); // right-most slash
-  sPath.EraseAfter(n-1);
-  sFile.EraseBefore(n+1);
-
- cerr << "sPath = " << sPath << endl;
-
-  // Now, see if all of the subdirectories in the path exist
-  if (!(MkDirs(AddTrailingSlash(sPath),0755))) {
-    cerr << "RLDCACHE::GetFile: Failed to create path " << sPath << endl;
-    return NULL_RLDENTRY;
-  }
-
-  STRING FileName = TmpName;
-
-  cerr << "FILENAME = \"" << FileName << "\"" << endl;
-  // Open the cache file to hold the retrieved contents
-  if ((fp = fopen(FileName, "w")) == NULL) {
-    cerr << "RLDCACHE::GetFile: Can''t open " << TmpName << endl;
-    perror("RLDCACHE::GetFile");
-    fflush(stdout); 
-    fflush(stderr);
-    return NULL_RLDENTRY;
-  }
-  
-  cerr << "About to retrieve" << endl;
-  // Retrieve the file by URL and stuff in into the file TmpName
-  CHR *chrURL = URL.NewCString();
-  size_t  length = 0;
-  if ((err=ResolveURL(chrURL,fp, &length)) <= 0) {
-    if (err == URL_NOT_AVAILABLE)
-      cerr << "RLDCACHE::GetFile: Non-existent URL " << URL << endl;
-    else 
-      cerr << "RLDCACHE::GetFile: Bad URL type" << endl;
-    fclose(fp);
-	delete [] chrURL;
-    return NULL_RLDENTRY;
-  }
-  fclose(fp);
+  // UrlToFile and AUTOREMOTE now use the same path codec. Old cache DB
+  // entries already store their original filenames and remain readable.
+  const auto parsed = ib_mirror::parse_url(std::string_view(URL.c_str(), URL.GetLength()));
+  if (!parsed) return NULL_RLDENTRY;
+  const auto canonical = parsed->canonical();
+  const STRING key(canonical.data(), canonical.size());
+  const STRING TmpName = UrlToFile(Path, key);
+  const std::string_view base(Path.c_str(), Path.GetLength());
+  const std::string_view destination(TmpName.c_str(), TmpName.GetLength());
+  if (!ib_mirror::contained_path(base, destination) ||
+      !MkDirs(TmpName, 0755) || !ib_mirror::contained_path(base, destination))
+    {
+      message_log(LOG_ERROR, "RLDCACHE: invalid or unavailable mirror path");
+      return NULL_RLDENTRY;
+    }
+  ib_mirror::CacheFile file(base, destination);
+  size_t length = 0;
+  if (!file.get() || ResolveURL(key, file.get(), &length) <= 0 || !file.commit())
+    {
+      message_log(LOG_ERROR, "RLDCACHE: could not retrieve URL");
+      return NULL_RLDENTRY;
+    }
   time(&CurTime);
 
   //  Now, build the entry and stuff it into the cache index
-  NewEntry = new RLDENTRY(URL, TmpName, CurTime);
+  NewEntry = new RLDENTRY(key, TmpName, length, CurTime);
   if (NewEntry == NULL_RLDENTRY) {
     return NULL_RLDENTRY;
   }
 
   // Update the cache data file
   if (UpdateEntry(NewEntry) == -1) {
+    delete NewEntry;
     return NULL_RLDENTRY;
   }
 
@@ -560,6 +499,24 @@ RLDENTRY* RLDCACHE::GetFile(const STRING& URL)
 
 //Pre:	Name is a URL or local file name
 RLDENTRY* RLDCACHE::GetEntryByName(const STRING& Name)
+{
+  // Canonical identity for new entries; retain exact-key lookup for
+  // databases populated by older releases (no database format changes).
+  const auto url = ib_mirror::parse_url(std::string_view(Name.c_str(), Name.GetLength()));
+  if (url)
+    {
+      const auto canonical = url->canonical();
+      const STRING key(canonical.data(), canonical.size());
+      if (key != Name)
+        {
+          RLDENTRY* entry = GetEntryByExactName(key);
+          if (entry) return entry;
+        }
+    }
+  return GetEntryByExactName(Name);
+}
+
+RLDENTRY* RLDCACHE::GetEntryByExactName(const STRING& Name)
 {
   RLDENTRY *Entry;
   INT       ret;

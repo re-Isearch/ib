@@ -257,6 +257,8 @@ private:
   DB        *Cache_dbp;
 #endif
 
+  RLDENTRY* GetEntryByExactName(const STRING& Name);
+
   // Methods
 //@ManMemo: 
   void       CreateInit(STRING& Path, bool ForceNew);

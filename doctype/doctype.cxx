@@ -1249,50 +1249,6 @@ bool DOCTYPE::GetResourcePath(const RESULT& ResultRecord, STRING *StringBuffer) 
   return false;
 }
 
-static bool _valid_URL_method(const char *base, size_t len, bool *d)
-{
-  const struct {
-    const char *method;
-    size_t      len;
-    bool dslash;
-  } methods[] = {
-    {"ar",      2, true},
-    {"efs",     3, true}, // ExoDAO File System
-    {"ftp",     3, true},
-    {"urn",     3, true},
-    {"btfs",    4, true},
-    {"file",    4, true},
-    {"http",    4, true},
-    {"ipfs",    4, true},
-    {"ipns",    4, true},
-    {"ldap",    4, true},
-    {"news",    4, false},
-    {"nntp",    4, true},
-    {"wais",    4, true},
-    {"x500",    4, true},
-    {"https",   5, true},
-    {"shttp",   5, true},
-    {"whois",   5, true},
-    {"gopher",  6, true},
-    {"z39_50s", 7, true},
-    {"z39_50r", 7, true},
-    {"prospero",8, true}
-  };
-  const size_t  nr_methods = sizeof(methods)/sizeof(methods[0]);
-
-  for (size_t i=0; i < nr_methods; i++)
-    {
-      if (len < methods[i].len)
-	break;
-      if (len == methods[i].len && memcmp(methods[i].method, base, len) == 0)
-	{
-	  if (d) *d = methods[i].dslash;
-	  return true;
-	}
-    }
-  return false; // Nope
-}
-
 bool DOCTYPE::URL(const RESULT& ResultRecord, STRING *StringBuffer,
 	bool OnlyRemote) const
 {
@@ -1322,61 +1278,24 @@ bool DOCTYPE::URL(const RESULT& ResultRecord, STRING *StringBuffer,
 	  // Is the document in the WWW tree?
 	  message_log (LOG_DEBUG, "Looking for %s in %s", DocumentRoot.c_str(), Path.c_str());
 
-	  if (Path.SubString(1, root_len) ==  DocumentRoot)
+	  const auto relative = ib_mirror::relative_to_root(
+	    std::string_view(Path.c_str(), Path.GetLength()),
+	    std::string_view(DocumentRoot.c_str(), DocumentRoot.GetLength()));
+	  if (!relative.empty())
 	    {
-	      // Erase root path and in case we have a '/' it too...
-	      Path.EraseBefore(root_len + 1 + (Path.GetChr(root_len +1 ) == '/' ? 1 : 0) );
-	      // MIRROR_LAYOUT
 	      if (isMirror)
-		{
-		  // Explicit web protocols take precedence over the historical
-		  // host-only compatibility heuristics.
-		  const auto url = ib_mirror::doctype_http_url(
-		    std::string_view(Path.c_str(), Path.GetLength()));
-		  if (!url.empty())
-		    {
-		      Path = STRING(url.data(), url.size());
-		      if (Path.Right ((size_t)9) == "/_._.html")
-		        Path.EraseAfter(Path.GetLength() - 9);
-		      *StringBuffer = Path;
-		      return true;
-		    }
-
-		  // Retain the old host-only FTP mapping.
-		  if (Path.Left((size_t)4) == "ftp.") Path.Prepend("ftp/");
-
-		  STRINGINDEX x = Path.Search("/");
-		  if (x > 1 && ib_mirror::web_component(
-		        std::string_view(Path.c_str(), x - 1)))
-		    return false; // malformed explicit web path
-		  bool dslash;
-		  if (x > 3 && _valid_URL_method(Path, x-1, &dslash))
-		    {
-		      if (dslash)
-			Path.Insert(x, ":/"); // turn / --> ://
-		      else
-			Path.SetChr(x, ':'); // turn / --> :
-		      if ((x = Path.Search("_", x+1)) != 0 && isdigit (Path.GetChr(x+1)))
-			{
-			  Path.SetChr(x, ':'); 
-			}
-		      if (Path.Right ((size_t)9) == "/_._.html")
-			Path.EraseAfter(Path.GetLength() - 9);
-		      *StringBuffer = Path;
-		      return true;
-		    }
-		  if (x > 1)
-		    message_log (LOG_ERROR, "Unknown URL method in mirror tree: %s", Path.EraseAfter(x-1).c_str());
-		  else
-		    message_log (LOG_ERROR, "Bad Mirror layout: %s", Path.c_str());
-		  return false; // Bad Mirror
-		}
-	      if (!isMirror)
-		{
-		  *StringBuffer << HTTP_Server << Path;
-		  // message_log (LOG_DEBUG, "Returning URL: %s", StringBuffer->c_str());
-		  return true;
-		}
+	        {
+	          const auto url = ib_mirror::url_from_path(relative, true);
+	          if (url.empty())
+	            {
+	              message_log(LOG_ERROR, "Bad or unknown mirror layout: %s", Path.c_str());
+	              return false;
+	            }
+	          *StringBuffer = STRING(url.data(), url.size());
+	          return true;
+	        }
+	      *StringBuffer << HTTP_Server << STRING(relative.data(), relative.size());
+	      return true;
 	    }
 	}
       if (OnlyRemote)

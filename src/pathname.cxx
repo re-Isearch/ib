@@ -102,6 +102,17 @@ bool  PATHNAME::SetFullFileName (const STRING& newFullPath)
   Path.Clear();
   File.Clear();
 
+  // A URL is not a filesystem pathname. Split it without local path
+  // normalization, and keep an empty last component (e.g. / or a query
+  // ending in /) rather than inventing the directory filename ".".
+  if (isUrl(newFullPath)) {
+    const STRINGINDEX slash = newFullPath.SearchReverse('/');
+    Path = newFullPath;
+    Path.EraseAfter(slash);
+    File = newFullPath;
+    File.EraseBefore(slash + 1);
+    return true;
+  }
   if (newFullPath.IsEmpty()) {
     Path = GetCwd();
   } else {
@@ -125,6 +136,7 @@ bool  PATHNAME::SetFullFileName (const STRING& newFullPath)
 
 STRING PATHNAME::GetFullFileName() const
 {
+  if (File.IsEmpty() && isUrl(Path)) return Path;
   return ( AddTrailingSlash(Path)+GetFileName() );
 }
 

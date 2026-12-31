@@ -44,6 +44,7 @@ Description:	Common functions
 #include <sys/types.h>
 #include <sys/stat.h>
 #include "common.hxx"
+#include "mirror_path.hxx"
 #include "buffer.hxx"
 #include "mmap.hxx"
 
@@ -838,27 +839,14 @@ STRING RemoveFileName (const STRING& PathName)
 
 
 
-/*********************************************************
- * Convert a URL to a local file path by changing some characters in the
- * URL, and prepending a local file root, so
- *
- * http://www.exodao.net:81/foo/bar.html
- *
- * becomes
- *
- * /local/http/www.exodao.net_81/foo/bar.html
- *********************************************************/
+// Use the same versioned, reversible codec as AUTOREMOTE. Invalid
+// or unsupported URLs have no safe cache filename.
 STRING UrlToFile(const STRING& LocalPath,const STRING& URL)
 {
-  const char seperator[] = { SEP, 0};
-  STRING sURL = URL;
-
-  sURL.Replace("://", seperator);
-  sURL.Replace(":", "_");
-  // Does the URL have a trailing / ?
-  if (sURL[sURL.GetLength()-1] == '/')
-    sURL.Cat("index.html");
-  return AddTrailingSlash(LocalPath) + sURL;
+  const auto relative = ib_mirror::mirror_path(std::string_view(URL.c_str(), URL.GetLength()));
+  const auto path = ib_mirror::local_path(
+    std::string_view(LocalPath.c_str(), LocalPath.GetLength()), relative);
+  return path.empty() ? NulString : STRING(path.data(), path.size());
 }
 
 

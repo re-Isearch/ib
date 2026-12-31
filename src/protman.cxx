@@ -4,6 +4,7 @@ It is made available and licensed under the Apache 2.0 license: see LICENSE
 */
 #include "protman.hxx"
 #include "common.hxx"
+#include "mirror_http.hxx"
 //#include "dict.hxx"
 
 #define NEWSTRUCT(a) (a*)malloc(sizeof(a))
@@ -55,7 +56,7 @@ const char *ProtTable[] = {
 };
 int ProtTableCount = 5;
 int PortTable[] = {
-  70,43,80, 4430
+  70,43,80,443
 };
 
 
@@ -95,126 +96,59 @@ FILE *message_logp;
    a trailing slash after the subdirectory name. 
 */
 
-int ResolveURL(const STRING& URL, FILE *fp, size_t *Len) 
+int ResolveURL(const STRING& URL, FILE *fp, size_t *Len)
 {
+  if (!fp || !Len) return URL_NOT_AVAILABLE;
+  *Len = 0;
+  const auto resource = ib_mirror::parse_url(std::string_view(URL.c_str(), URL.GetLength()));
+  if (!resource) return URL_NOT_AVAILABLE;
 
-cerr << "RESOLVE " << URL << endl;
-  char Host[64], Protocol[64];
-  char *P, *Q, *S;
-  int ProtTabEntry, Port,err;
-  //  char Command[64];
-  char Command[256];
-#ifdef DEBUG
-  message_logp=fopen("protman.log","a");
-#endif
-  if((S = (char *)calloc(1,URL.GetLength()+1)) == NULL) {
-    message_log(LOG_ERROR, "out of memory!");
-    return(-1);
-  }
-  strcpy(S, URL.c_str());
-
-  /* Error check a bit */
-  if((Q = strtok(S, "://")) == NULL) {
-    message_log(LOG_ERROR, "Invalid URL format: --> %s\n",P);
-    return(-1);
-  }
-	
-  strcpy(Protocol, Q);
-  strcpy(S, URL.c_str());
-  /* Which protocols are we supporting? */
-  for(ProtTabEntry=0;ProtTabEntry<ProtTableCount;ProtTabEntry++) {
-    if(ProtTable[ProtTabEntry][0] == '\0') {
-      message_log (LOG_ERROR, "Invalid URL format: Unsupported protocol.");
-      return(-1);
+  auto transport = resource;
+  if (ib_mirror::gateway_scheme(resource->scheme))
+    {
+      transport = ib_mirror::gateway_url(*resource, ib_mirror::default_gateway(resource->scheme));
     }
-    if(!strcasecmp(Protocol, ProtTable[ProtTabEntry])) {
-      break;
+  if (transport && ib_mirror::web_scheme(transport->scheme))
+    {
+      std::string error;
+      const auto response = ib_mirror::fetch_http(*transport, error);
+      if (!response)
+        {
+          message_log(LOG_ERROR, "ResolveURL: %s", error.c_str());
+          return URL_NOT_AVAILABLE;
+        }
+      *Len = std::fwrite(response->body.data(), 1, response->body.size(), fp);
+      return *Len == response->body.size() ? 1 : URL_NOT_AVAILABLE;
     }
-  } 
-	
-	
-  P = strstr(S, "://");
-  if(P == NULL) {
-    message_log (LOG_ERROR, "PROTMAN: Invalid URL format: --> %s\n",URL.c_str());
-    return(-1);
-  }
-  P = strtok(P+3, "/");
-  if(P == NULL) {
-    message_log (LOG_ERROR, "PROTMAN: Invalid URL format: --> %s\n",URL.c_str());
-    return(-1);
-  }
-  strcpy(S,P);	
-  if((P = strchr(S,':')) != NULL) {
-    /* Alternative port specified */
-    Port = atoi(P+1);
-    P = strtok(S,":");
-    strcpy(Host, P);
-  } else {
-    strcpy(Host, S);
-    Port = PortTable[ProtTabEntry];	
-  }
-  strcpy(S, URL.c_str());
-  if((P = strstr(S, "://"))==NULL) {
-    message_log (LOG_ERROR, "PROTMAN: Invalid URL format.  Expected '://' --> %s\n",URL.c_str());
-    return(-1);
-  }
-  if((P = strstr(P+3, "/"))==NULL) {
-    message_log (LOG_ERROR, "PROTMAN: Invalid URL format.  Expected ':' --> %s\n",URL.c_str());
-    return(-1);
-  }
-  strcpy(Command, P+1);
-  Command[strlen(Command)] = '\0';
 
-cerr << "PROTOCOL: " << Protocol << endl;
-
-  if(!strcmp(Protocol, "gopher")) {
-    if(Command[strlen(Command)-1] == '*') {
-     // Walk the tree
-      LPBSTNODE BSTree;
-      int Count=0l;
-      Command[strlen(Command)-1]='\0';
-      /* Walk the gopher tree */
-      BSTree=bst_Create();
-#ifdef DEBUG
-      fprintf(message_logp,"*************************************************\n");
-      fprintf(message_logp,"[%s] Walk: <%s>\n", DATE_STRING, URL.c_str());
-#endif
-      err= GopherWalk(Host, Port, Command, fp, BSTree);
-      bst_Print(BSTree, fp);
-#ifdef DEBUG
-      bst_Count(BSTree,&Count);
-      fprintf(message_logp,"[%s] Read %ld URLs\n", DATE_STRING, Count);
-#endif
-      // printf("End Gopher Walk: %s\n",Time);	
-      return err;
-    } else {
-      // Get a file
-#ifdef DEBUG
-      fprintf(message_logp,"*************************************************\n");
-      fprintf(message_logp,"[%s] Retrieve <%s>\n", DATE_STRING,URL.c_str());
-#endif
-      err = ProcessGopherRequest(Host,Port,Command,fp,Len);
-#ifdef DEBUG
-      fprintf(message_logp,"[%s] Read %ld bytes\n", DATE_STRING,*Len);
-#endif
-      return err;
+  // Retain the old gopher implementation, but parse its URL with the
+  // shared authority parser and reject protocols without a real handler.
+  if (resource->scheme == "gopher")
+    {
+      std::string host = resource->connection_host();
+      const int port = resource->port.empty() ? 70 : ib_mirror::port_number(resource->port);
+      std::string command = resource->target();
+      if (!command.empty() && command.front() == '/') command.erase(0, 1);
+      if (!command.empty() && command.back() == '*')
+        {
+          LPBSTNODE tree;
+          command.pop_back();
+          tree = bst_Create();
+          const int err = GopherWalk(host.data(), port, command.data(), fp, tree);
+          bst_Print(tree, fp);
+          return err;
+        }
+      return ProcessGopherRequest(host.data(), port, command.data(), fp, Len);
     }
-  }
-  else if(!strcmp(Protocol, "http")) {
-    return(ProcessHTTPRequest(Host, Port, Command,fp,Len));
-  }
-  else  if(!strcmp(Protocol, "ipfs")) {
-    // IPFS
-    return(ProcessIPFSRequest(Host, Port, Command,fp,Len));
-  }
-  return(1);
+  message_log(LOG_ERROR, "ResolveURL: Unsupported protocol %s", resource->scheme.c_str());
+  return URL_NOT_AVAILABLE;
 }
 
 
 int 
 ProcessGopherRequest(char *Host, int Port, char *Request,FILE *fp,size_t *Len)
 {
-  char *NewRequest =(char *) calloc(1,strlen(Request)+2);
+  char *NewRequest =(char *) calloc(1,strlen(Request)+3);
   int MaxLen = MAX_FILE_LENGTH;
   char *Buf = (char *)calloc(1,MaxLen+1);
   char Temp[256];

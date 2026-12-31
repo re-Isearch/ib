@@ -5348,8 +5348,9 @@ bool IDB::Close()
                       break;
                     }
                   if (mdtrec.GetDeleted()) continue;
-                  const STRING path(mdtrec.GetPath());
-                  if (!probe.add(std::string_view(path.c_str(), path.GetLength())))
+                  const STRING path(mdtrec.GetPath()), full(mdtrec.GetFullFileName());
+                  if (!probe.add_record(std::string_view(path.c_str(), path.GetLength()),
+                                        std::string_view(full.c_str(), full.GetLength())))
                     {
                       matched = false;
                       break;
