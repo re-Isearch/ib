@@ -60,6 +60,7 @@ extern "C" const char * (* __Private_IB_ErrorMessage)(int);
 const char *Z3950_ERROR::ErrorMessage(int ErrorCode)
 {
   switch (ErrorCode) {
+    case IB_ERROR_INDEX_FIELD_DATA: return "Could not index all field data";
     case 0:   return "No Error";
     case 1:   return "Permanent system error";
     case 2:   return "Temporary system error";

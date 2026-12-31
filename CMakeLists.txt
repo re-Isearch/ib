@@ -984,6 +984,10 @@ endif()
 if(IB_BUILD_SCORING_TESTS)
     enable_testing()
 
+    add_executable(indexing_error_test tests/indexing_errors.cpp ${SRC_DIR}/error.cxx)
+    target_include_directories(indexing_error_test PRIVATE "${SRC_DIR}")
+    add_test(NAME indexing_error COMMAND indexing_error_test)
+
     # Path inference has no Schmate or IB runtime dependency.
     add_executable(ihix_path_test tests/ihix_path.cpp)
     target_include_directories(ihix_path_test PRIVATE "${SRC_DIR}")

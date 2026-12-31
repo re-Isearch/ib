@@ -6,6 +6,9 @@ It is made available and licensed under the Apache 2.0 license: see LICENSE
 
 using namespace std;
 
+// IB-local indexing diagnostics, outside the Z39.50 diagnostic space.
+constexpr int IB_ERROR_INDEX_FIELD_DATA = -1001;
+
 class Z3950_ERROR {
 public:
   Z3950_ERROR();

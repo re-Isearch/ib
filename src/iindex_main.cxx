@@ -1569,7 +1569,7 @@ Using '%s' as default.", browser);
   if (!indexingSucceeded)
     {
       if (pdb->GetErrorCode())
-        message_log (LOG_NOTICE, "Indexing error encountered: %s", pdb->ErrorMessage());
+        message_log (LOG_ERROR, "Indexing error encountered: %s", pdb->ErrorMessage());
       else
         message_log (LOG_ERROR, "Indexing did not complete successfully.");
     }

@@ -2474,6 +2474,7 @@ memory_allocation: // This is where we try to get memory
   // MDTREC lastmdtrec (MainMdt);
 
   INT Error;
+  INT FieldErrors = 0;
   GPTYPE Offset = 0;
   GPTYPE endOffset = 0;
   GPTYPE oldEnd = 0;
@@ -2837,6 +2838,7 @@ memory_allocation: // This is where we try to get memory
                             == false)
                           {
                             message_log (LOG_ERROR, "Errors writing field data!");
+                            ++FieldErrors;
                             Error++;
                           }
                       }
@@ -2950,6 +2952,10 @@ memory_allocation: // This is where we try to get memory
   // FlushActiveFieldStreams();
 
   ActiveIndexing = false;
+  // Preserve a more specific failure (e.g. a failed merge). A pure field
+  // data failure has its own diagnostic, rather than a stale DB error.
+  if (Error && Error == FieldErrors && !Parent->GetErrorCode())
+    Parent->SetErrorCode(IB_ERROR_INDEX_FIELD_DATA);
   return Error? false : true;
 }
 

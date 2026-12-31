@@ -4360,8 +4360,13 @@ bool IDB::Index (bool newIndex)
     {
       if (!compatible)
 	SetErrorCode(-8*(int)sizeof(GPTYPE));
+      else
+        SetErrorCode(109); // Database unavailable
       return false;
     }
+  // Start this operation with a fresh diagnostic. An earlier open or
+  // search error must not be reported as the reason for an indexing error.
+  SetErrorCode(0);
   if (Index1() == false)
     return false;
   return Index2();
@@ -4374,6 +4379,7 @@ bool IDB::Index1()
   // Set lock
   if ((Lock(DbFileStem, L_WRITE) & L_WRITE) != L_WRITE)
     {
+      SetErrorCode(29); // Database locked
       message_log (LOG_NOTICE|LOG_ERROR, "Can't set lock for \"%s\".", (const char *)DbFileName);
       return false;
     }
