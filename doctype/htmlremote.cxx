@@ -75,60 +75,30 @@ bool HTMLREMOTE::URL(const RESULT& ResultRecord, PSTRING StringBuffer, bool Only
 	  message_log (LOG_DEBUG, "Looking for %s (ROOT) in %s", DocumentRoot.c_str(), Path.c_str());
 	  if (Path.SubString(1, root_len) ==  DocumentRoot)
 	    {
-	      Path.EraseBefore(root_len + 1);
-	      // MIRROR_LAYOUT
-#if 0
-		  const struct {
-		    const char *method;
-		    size_t      len;
-		    bool dslash;
-		  } methods[] = {
-			{"efs",     3, true}, // ExoDAO File System
-			{"ftp",     3, true},
-			{"urn",     3, true},
-			{"file",    4, true},
-			{"http",    4, true},
-			{"ipfs",   4, true}, 
-			{"news",    4, false},
-			{"nntp",    4, true},
-                        {"ldap",    4, true},
-			{"wais",    4, true},
-			{"x500",    4, true},
-			{"https",   5, true},
-			{"shttp",   5, true},
-			{"whois",   5, true},
-			{"gopher",  6, true},
-			{"z39_50s", 7, true},
-			{"z39_50r", 7, true},
-			{"prospero",8, true},
-			{NULL, 0, false}
-		  };
-#endif
+	      Path.EraseBefore(root_len + 1 + (Path.GetChr(root_len+1) == '/' ? 1 : 0));
+	      const auto url = ib_mirror::http_url_from_path(
+	        std::string_view(Path.c_str(), Path.GetLength()));
+	      if (!url.empty())
+	        Path = STRING(url.data(), url.size());
+	      else
+	        {
+	          // Retain the original non-web URL handling.
+	          STRINGINDEX x = Path.Search("/");
+	          if (x <= 3 || ib_mirror::web_component(
+	                std::string_view(Path.c_str(), x - 1)))
+	            return false; // Bad Mirror
+	          Path.Insert(x, ":/");
+	          if ((x = Path.Search("_", x+1)) != 0 && isdigit(Path.GetChr(x+1)))
+	            Path.SetChr(x, ':');
+	        }
 
-		  //  http/furball.nonmonotonic.net_81/ --> http://furball.nonmonotonic.net:81/
-		  STRINGINDEX x = Path.Search("/");
-		  if (x > 3) // The shortest method
-		    {
-
-			    
-		      Path.Insert(x, ":/"); // turn / --> ://
-		      if ((x = Path.Search("_", x+1)) != 0 && isdigit (Path.GetChr(x+1)))
-			{
-			  // we turn _ back into : for port.. We could look to see if 80
-			  // and zap it.. but won't bother
-			  Path.SetChr(x, ':'); 
-			}
-
-		      // default page names
-		      size_t trim;
-		      if ((Path.Right (trim = 9)) == "/_._.html" ||
-			   (Path.Right(trim = 11)) == "/index.html" ) {
-		         Path.EraseAfter(Path.GetLength() - trim );
-		       }
-		      *StringBuffer = Path;
-		      return true;
-		    }
-		  return false; // Bad Mirror
+	      // Default page names.
+	      size_t trim;
+	      if (Path.Right(trim = 9) == "/_._.html" ||
+	          Path.Right(trim = 11) == "/index.html")
+	        Path.EraseAfter(Path.GetLength() - trim);
+	      *StringBuffer = Path;
+	      return true;
 	  }
     }
   *StringBuffer << "file://" << Path;

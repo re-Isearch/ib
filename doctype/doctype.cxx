@@ -22,6 +22,7 @@
 #include "doctype.hxx"
 #include "floatfield.hxx"
 #include "common.hxx"
+#include "mirror_path.hxx"
 #include "process.hxx"
 #include "doc_conf.hxx"
 #include "lang-codes.hxx"
@@ -1328,26 +1329,26 @@ bool DOCTYPE::URL(const RESULT& ResultRecord, STRING *StringBuffer,
 	      // MIRROR_LAYOUT
 	      if (isMirror)
 		{
-		  // Special case is:
-		  //  www. -> http
-		  //  ftp. -> ftp
-		  STRING s = Path.Left((size_t)4);
-		  if (s == "www.") Path.Prepend("http/");
-		  else if (s == "ftp.") Path.Prepend("ftp/");
-
-		  //  http/furball.nonmonotonic.net_80/ --> http://furball.nonmonotonic.net:80/
-		  //  news/rec.bicycles.tech/  --> news:rec.bicycles.tech
-		  STRINGINDEX x = Path.Search("/");
-
-		  // Special Case is where there is no method (then always http://
-		  if (x > 4 && isdigit(Path.GetChr(x-1)) && isdigit(Path.GetChr(x-2)) &&
-			(Path.GetChr(x-3) == '_' || isdigit(Path.GetChr(x-3))))
+		  // Explicit web protocols take precedence over the historical
+		  // host-only compatibility heuristics.
+		  const auto url = ib_mirror::doctype_http_url(
+		    std::string_view(Path.c_str(), Path.GetLength()));
+		  if (!url.empty())
 		    {
-		      // Have at least nn/
-		      Path.Prepend("http/");
-		      x = 5;
+		      Path = STRING(url.data(), url.size());
+		      if (Path.Right ((size_t)9) == "/_._.html")
+		        Path.EraseAfter(Path.GetLength() - 9);
+		      *StringBuffer = Path;
+		      return true;
 		    }
- 
+
+		  // Retain the old host-only FTP mapping.
+		  if (Path.Left((size_t)4) == "ftp.") Path.Prepend("ftp/");
+
+		  STRINGINDEX x = Path.Search("/");
+		  if (x > 1 && ib_mirror::web_component(
+		        std::string_view(Path.c_str(), x - 1)))
+		    return false; // malformed explicit web path
 		  bool dslash;
 		  if (x > 3 && _valid_URL_method(Path, x-1, &dslash))
 		    {
@@ -1358,15 +1359,6 @@ bool DOCTYPE::URL(const RESULT& ResultRecord, STRING *StringBuffer,
 		      if ((x = Path.Search("_", x+1)) != 0 && isdigit (Path.GetChr(x+1)))
 			{
 			  Path.SetChr(x, ':'); 
-#if 1 /* Get rid of the :80 stuff in http */
-			  if (Path.GetChr(x+1) == '8' && Path.GetChr(x+2) == '0' && Path.GetChr(x+3) == '/' &&
-				strncmp(Path, "htt", 3) == 0)
-			    {
-			      STRING rest = Path.c_str() + x + 2;
-			      Path.EraseAfter(x-1);
-			      Path.Cat (rest);
-			    } 
-#endif
 			}
 		      if (Path.Right ((size_t)9) == "/_._.html")
 			Path.EraseAfter(Path.GetLength() - 9);

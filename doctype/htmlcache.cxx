@@ -43,12 +43,12 @@
 #include "common.hxx"
 #include "htmlcache.hxx"
 #include "doc_conf.hxx"
+#include "mirror_path.hxx"
 
 /* NOTE: The following might need to be changed to reflect
    the character and nature of "your" HTTP proxy server.
  */
 #define CACHE_MAGIC "Date: "	/* First stuff in HTML Cache */
-#define DEFAULT_MNT "/http/"	/* default  .../http/host/path */
 
 
 #if BSN_EXTENSIONS < 3
@@ -59,7 +59,7 @@
 /* ------- HTML Support --------------------------------------------- */
 
 HTMLCACHE::HTMLCACHE (PIDBOBJ DbParent, const STRING& Name):
-	HTML (DbParent, Name)
+	HTML (DbParent, Name), CacheEnabled(true)
 {
   // Read doctype options
   const char *tp = getenv("HTTPD_CACHE_ROOT");
@@ -70,8 +70,12 @@ HTMLCACHE::HTMLCACHE (PIDBOBJ DbParent, const STRING& Name):
       Db->GetDocTypeOptions (&StrList);
       StrList.GetValue ("HTTPD_CACHE_ROOT", &S);
     }
-  if (S.GetLength() == 0)
-    S = tp ? tp : DEFAULT_MNT;
+  if (S.GetLength() == 0 && tp)
+    {
+      S = tp;
+      CacheEnabled = !S.IsEmpty(); // preserve explicit empty environment setting
+    }
+  // Without a configured mount, detect explicit HTTP/HTTPS directories.
   if (S.GetLength ())
     {
       AddTrailingSlash(&S);
@@ -176,19 +180,16 @@ Present (const RESULT &ResultRecord,
     FieldName = "title";	// Brief headline is "title"
   else
     {
-      if (CacheMnt != "")
+      if (CacheEnabled)
 	{
-	  // Derive the URL for the document
+	  // Preserve the protocol and any explicit authority port. Keep the
+	  // old HTTPD_CACHE_ROOT mount-marker interpretation for CERN caches.
 	  STRING Filename;
 	  ResultRecord.GetFullFileName (&Filename);
-	  // Search for "mount" point
-	  STRINGINDEX x = Filename.Search (CacheMnt);
-	  if (x)
-	    {
-	      Filename.EraseBefore (x + CacheMnt.GetLength());
-	      Url = "http://";
-	      Url.Cat (Filename);
-	    }
+	  const auto url = ib_mirror::cache_http_url(
+	    std::string_view(Filename.c_str(), Filename.GetLength()),
+	    std::string_view(CacheMnt.c_str(), CacheMnt.GetLength()));
+	  if (!url.empty()) Url = STRING(url.data(), url.size());
 
 	  // Is the <BASE HREF="xxx"> value requested?
 	  char tmp[12];

@@ -49,6 +49,7 @@ input
 
 
 #include "common.hxx"
+#include "mirror_path.hxx"
 #include "record.hxx"
 #include "doc_conf.hxx"
 #include "autodetect.hxx"
@@ -429,14 +430,15 @@ bool  IBDOC_AUTOREMOTE::fetch(const char *url, RECORD& record, int *depth)
 
    std::string output_name = DocumentRoot.c_str();
   
-   output_name.append("/");
-   output_name.append(u.protocol);
-   if (!u.port.empty() && (u.protocol == "http" && u.port != "80")) {
-     output_name.append("_");
-     output_name.append(u.port);
+   if (output_name.empty() || output_name.back() != '/')
+     output_name.append("/");
+   if (u.protocol == "http" || u.protocol == "https")
+     output_name.append(ib_mirror::http_mirror_dir(u.protocol, u.host, u.port));
+   else {
+     output_name.append(u.protocol);
+     output_name.append("/");
+     output_name.append(u.host);
    }
-   output_name.append("/");
-   output_name.append(u.host);
 
    std::string site;
 
@@ -497,11 +499,10 @@ bool  IBDOC_AUTOREMOTE::fetch(const char *url, RECORD& record, int *depth)
 	// // make sure we can write to the path
 	// if (mkpath(output_name.c_str(), 0777) != 0)
 	// 	return false; // could not create path
-      output_name.append("/");
       if (u.path.empty() || u.path == "/")
-       output_name.append("_._.html"); // default instead of index.html as they may differ
+        output_name.append("/_._.html"); // default instead of index.html as they may differ
       else
-       output_name.append(u.path);
+        output_name.append(u.path);
 
       if (!MkDirs(output_name.c_str(), 0777))
 	return false; // could not make ; 

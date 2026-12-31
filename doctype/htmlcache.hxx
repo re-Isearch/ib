@@ -26,7 +26,8 @@ class HTMLCACHE:public HTML
 		const STRING& RecordSyntax, PSTRING StringBuffer) const;
    ~HTMLCACHE ();
  private:
-   STRING CacheMnt; // Cache mount point
+   STRING CacheMnt; // Optional cache mount marker
+   bool CacheEnabled;
 };
 
 typedef HTMLCACHE *PHTMLCACHE;
