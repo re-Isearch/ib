@@ -1344,16 +1344,12 @@ FILE *INDEX::OpenForAppend(const STRING& FieldName, FIELDTYPE FieldType)
 #ifdef VECTOR_INDEX
 	case FIELDTYPE::db_hnsw2:
 	case FIELDTYPE::db_hnsw3:
+	case FIELDTYPE::db_hnsw_raw:
 	 {
 	   // Init the Embedding Indexer if not already
 	   EmbeddingIndexer *&indexer = EmbeddingIndexerFor((INT)FieldType);
 	   if (indexer == NULL) indexer = new EmbeddingIndexer(Parent, (STRING)FieldType);
 	 }
-	case FIELDTYPE::db_hnsw_raw:
-	/* No internal embedder YET.  No text-to-vector conversion.
-	   Index dimension comes from configuration/index metadata.
-	   Every inserted vector must match that dimension.
-	   Every search vector must match that dimension.  */
 #endif
 	  break;
 	case FIELDTYPE::db_nsg:
@@ -1637,24 +1633,22 @@ bool INDEX::WriteFieldData (const RECORD& Record, const GPTYPE GpOffset)
             }
 
             case FIELDTYPE::db_hnsw_raw:
-	    // For RAW if we don't have a indexer we need to figure out the dimension 
+            {
 #ifdef VECTOR_INDEX
-	    if (embeddingIndexer_raw == NULL) {
-	      // determine the dimension of the vector
-	      size_t dim = EmbeddingIndexer::Float32VectorDimension(Buffer);
-	      // Now we can create an index with a given dimension
-	      if (dim == 0) {
-		if (strlen(Buffer) > 200) 
-		  message_log(LOG_ERROR, "Supplied encoded vector \"%s\" has unknown dimension", Buffer.c_str());
-	       } else
-		embeddingIndexer_raw = new EmbeddingIndexer(Parent, dim);
-	    }
-	    if (embeddingIndexer_raw &&
-		embeddingIndexer_raw->Ok() &&
-		embeddingIndexer_raw->Append (Buffer, FieldName, FC(gp, gp+flen-1)))
-	      items++;
-	    break;
+              // The declared profile dimension is the contract. Schmate
+              // decodes and validates the input; never infer from a record.
+              EmbeddingIndexer *&indexer = EmbeddingIndexerFor(type);
+              if (indexer == NULL) indexer = new EmbeddingIndexer(Parent, (STRING)FieldType);
+              if (indexer->Ok() && indexer->Append(Buffer, FieldName, FC(gp, gp+flen-1)))
+                items++;
+              else
+                errors++;
+#else
+              message_log(LOG_ERROR, "Dense Vectors Not Yet Enabled.");
+              errors++;
 #endif
+              break;
+            }
 	    case FIELDTYPE::db_nsg: //
 	    case FIELDTYPE::db_IVFFlat:
 	      message_log (LOG_ERROR, "NSG and IVFFlat algorithms Not Yet Implemented. Using HSNW.");
@@ -4453,8 +4447,28 @@ PIRSET INDEX::Search (const QUERY& Query)
                   // This is where we apply the ranking algorithm from Ken Lanfear
                   SetSpatialScores(NewIrset, FieldName, N,So,W,E);
                 }
-              else if (aFieldType.IsHNSW()) {
+              else if (aFieldType.IsHNSW() || aFieldType == FIELDTYPE::db_hnsw_raw) {
 #ifdef VECTOR_INDEX
+                if (aFieldType == FIELDTYPE::db_hnsw_raw) {
+                  // Only an encoding-shaped term belongs here. No dimension
+                  // or numerical validation in IB; Schmate owns that contract.
+                  size_t count = 0;
+                  bool encoded = true;
+                  for (const unsigned char c : Term.toStdString()) {
+                    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+                    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                          (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=')) {
+                      encoded = false;
+                      break;
+                    }
+                    ++count;
+                  }
+                  if (!encoded || !count || count % 4) {
+                    Parent->SetErrorCode(125);
+                    NewIrset = new IRSET(Parent);
+                    goto error;
+                  }
+                }
 		message_log(LOG_DEBUG, "Vector Search within '%s'", FieldName.c_str());
 		// If not created before we create now as searchOnly
                 EmbeddingIndexer *&indexer = EmbeddingIndexerFor((INT)aFieldType);
@@ -4477,8 +4491,10 @@ PIRSET INDEX::Search (const QUERY& Query)
                              FieldName, hit.GetScore(), n + 1, returned));
                      }
                    }
-		} else
+		} else {
 		   Parent->SetErrorCode( 3 ); // Temporarily not available
+                   NewIrset = new IRSET(Parent);
+                }
 #else
 		Parent->SetErrorCode(3); //  "Unsupported search"
                 NewIrset = new IRSET (Parent);
@@ -8469,6 +8485,7 @@ INDEX::~INDEX ()
     delete embeddingIndexer;
     delete embeddingIndexer2;
     delete embeddingIndexer3;
+    delete embeddingIndexer_raw;
 #endif
 
   CloseActiveFieldStreams();

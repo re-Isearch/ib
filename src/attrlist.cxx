@@ -92,7 +92,7 @@ static struct DataType {
   {"local6",    _s, FIELDTYPE::callback6, "Local callback 6 (External)"},
   {"local7",    _s, FIELDTYPE::callback7, "Local callback 7 (External)"},
 #ifdef VECTOR_INDEX
-  {"vector_raw", _V, FIELDTYPE::db_hnsw_raw, "Encoded vectors (raw input; not yet implemented)"},
+  {"vector_raw", _V, FIELDTYPE::db_hnsw_raw, "Encoded vectors (raw input; configured dimension, no model)"},
   {"vector",     _V, FIELDTYPE::db_hnsw,  "Vector field (base embedding model)"},
   {"vector_2",   _V, FIELDTYPE::db_hnsw2, "Vector field (2nd embedding model)"},
   {"vector_3",   _V, FIELDTYPE::db_hnsw3, "Vector field (3rd embedding model)"},
