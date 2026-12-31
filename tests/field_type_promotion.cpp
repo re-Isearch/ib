@@ -204,8 +204,8 @@ static void vector_name_regressions()
       require(from_char==entry.type && from_string==entry.type,
               "vector alias must retain the original datatype ID");
       require(std::strcmp(from_char.c_str(),entry.canonical)==0 &&
-              std::strcmp(from_char.datatype(),".hix")==0,
-              "canonical name must not change the legacy file type");
+              std::strcmp(from_char.datatype(),".obn")==0,
+              "vector aliases must identify the common offset sidecar");
     }
 }
 

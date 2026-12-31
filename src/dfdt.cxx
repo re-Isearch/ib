@@ -625,8 +625,17 @@ bool DFDT::KillAll(IDBOBJ* DbParent)
       if (!RemoveEmbeddingIndexFile(s))
 #else
       std::error_code ec;
-      const auto status = std::filesystem::symlink_status((s + ".hare").c_str(), ec);
-      if (status.type() != std::filesystem::file_type::not_found)
+      bool vector_namespace = false;
+      for (const char* suffix : {".hare", ".hix", ".obn"})
+        {
+          const auto status = std::filesystem::symlink_status((s + suffix).c_str(), ec);
+          if (status.type() != std::filesystem::file_type::not_found)
+            {
+              vector_namespace = true;
+              break;
+            }
+        }
+      if (vector_namespace)
 #endif
         {
           message_log(LOG_ERROR, "Cannot retire vector namespace '%s' for re-index; rebuild aborted.", s.c_str());
@@ -661,6 +670,12 @@ bool DFDT::KillAll(IDBOBJ* DbParent)
 	      const FIELDTYPE ft ((BYTE)j);
 	      if (!ft.Ok())
 	        break;
+	      // Vector sidecars have already been retired as a namespace.
+	      // The image placeholder also advertises the common offset suffix.
+	      if (ft == FIELDTYPE::db_hnsw || ft == FIELDTYPE::db_hnsw2 ||
+	          ft == FIELDTYPE::db_hnsw3 || ft == FIELDTYPE::db_hnsw_raw ||
+	          ft == FIELDTYPE::db_image)
+	        continue;
 	      const char *dt = ft.datatype();
 	      if (dt && *dt)
 		{
