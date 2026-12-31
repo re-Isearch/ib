@@ -1660,8 +1660,6 @@ bool INDEX::WriteFieldData (const RECORD& Record, const GPTYPE GpOffset)
               if (indexer == NULL) indexer = new EmbeddingIndexer(Parent, (STRING)FieldType);
               if (indexer->Ok() && indexer->Append(Buffer, FieldName, FC(gp, gp+flen-1)))
                 items++;
-              else
-                errors++;
 #else
               message_log(LOG_ERROR, "Dense Vectors Not Yet Enabled.");
               errors++;
