@@ -33,6 +33,7 @@ Description: Class IDB
 #include "common.hxx"
 #include "idb.hxx"
 #include "peerresolver.hxx"
+#include "mirror_path.hxx"
 #include "nlist.hxx"
 #ifdef HAVE_LOCALE
 #include <locale.h>
@@ -5321,47 +5322,49 @@ bool IDB::Close()
   if (MainRegistry)
     {
       const size_t total = MainMdt ? MainMdt->GetTotalEntries () : 0;
-      if (total > 10)
-	{
-	  STRING mirror;
-	  MainRegistry->ProfileGetString("Mirror", "Root", NulString, &mirror);
-	  if (mirror.IsEmpty()) // Lets see if its a mirror?
-	    {
-		  MDTREC mdtrec;
-		  int    pos;
-		  size_t i = total/3;
-		  STRING oldName;
-		  while (i<total && (i < (total/3+50)))
-		    {
-		      if (MainMdt->GetEntry (i++, &mdtrec))
-			{
-			  if (oldName == mdtrec.GetFullFileName() && oldName.Search("http") == 0)
-			    break; // 
-			  mirror = mdtrec.GetPath();
-			  if ((pos = mirror.SearchReverse("/http/")) > 0)
-			    {
-			      mirror.EraseAfter(pos);
-			      message_log (LOG_DEBUG, "Testing for spider root='%s'", mirror.c_str());
-			      break;
-			    }
-			}
-		    }
-		  for (i=total/10 + 1; i< (27+total/10) && i < total; i++)
-		    {
-		      MainMdt->GetEntry (i, &mdtrec);
-		      if (strncmp(mdtrec.GetPath(), mirror, mirror.GetLength()) != 0)
-			{
-			  break;
-			}
-		    }
-		  if (i == total)
-		    {
-		      message_log (LOG_INFO, "Looking like an index of a spider crawl: Root='%s'",
-			mirror.c_str());
-		      SetMirrorBaseDirectory(mirror);
-		    }
-	    }
-	}
+      // Do not infer a mirror over an explicitly configured HTTP/mirror root.
+      if (total > 10 && HTDocumentRoot.IsEmpty())
+        {
+          STRING mirror;
+          MainRegistry->ProfileGetString("Mirror", "Root", NulString, &mirror);
+          if (mirror.IsEmpty())
+            {
+              // Check up to 50 records spread across the MDT, including the
+              // endpoints. Every sampled live record must have a recognized
+              // protocol directory immediately below the same root.
+              ib_mirror::RootProbe probe;
+              MDTREC mdtrec;
+              const size_t samples = std::min(total, size_t(50));
+              const size_t steps = samples - 1;
+              const size_t stride = (total - 1) / steps;
+              const size_t remainder = (total - 1) % steps;
+              bool matched = true;
+              for (size_t j = 0; j < samples; ++j)
+                {
+                  const size_t i = 1 + j * stride + j * remainder / steps;
+                  if (!MainMdt->GetEntry(i, &mdtrec))
+                    {
+                      matched = false;
+                      break;
+                    }
+                  if (mdtrec.GetDeleted()) continue;
+                  const STRING path(mdtrec.GetPath());
+                  if (!probe.add(std::string_view(path.c_str(), path.GetLength())))
+                    {
+                      matched = false;
+                      break;
+                    }
+                }
+              const auto root = probe.root();
+              if (matched && !root.empty())
+                {
+                  mirror = STRING(root.data(), root.size());
+                  message_log(LOG_INFO, "Looking like an index of a spider crawl: Root='%s'",
+                              mirror.c_str());
+                  SetMirrorBaseDirectory(mirror);
+                }
+            }
+        }
       FlushMainRegistry();
 #if 0
       MainRegistry->PrintSgml( ComposeDbFn (".xml") );

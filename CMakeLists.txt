@@ -993,6 +993,11 @@ if(IB_BUILD_SCORING_TESTS)
     target_include_directories(ihix_path_test PRIVATE "${SRC_DIR}")
     add_test(NAME ihix_path COMMAND ihix_path_test)
 
+    add_executable(mirror_path_test tests/mirror_path.cpp)
+    target_include_directories(mirror_path_test PRIVATE "${SRC_DIR}")
+    target_compile_features(mirror_path_test PRIVATE cxx_std_17)
+    add_test(NAME mirror_path COMMAND mirror_path_test)
+
     add_executable(source_match_test tests/source_match.cpp)
     target_include_directories(source_match_test PRIVATE "${SRC_DIR}")
     add_test(NAME source_match COMMAND source_match_test)
