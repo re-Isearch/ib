@@ -3,9 +3,8 @@ Copyright (c) 2020-21 Project re-Isearch and its contributors: See CONTRIBUTORS.
 It is made available and licensed under the Apache 2.0 license: see LICENSE
 */
 #include "fuzzy.hxx"
+#include <cmath>
 #include <vector>
-
-extern "C" double sqrt(double x);
 
 static int minimum(int a, int b, int c)
 {
@@ -24,7 +23,7 @@ static size_t allocate(size_t m, size_t n)
   size_t  need = m*n;
   if (need > d_size)
     {
-      size_t       want = HEADROOM(need*sqrt(need),1024);
+      size_t       want = HEADROOM(need*std::sqrt(need),1024);
 
       if (want > 30000) want = 256*256;
       if (d) free(d);
@@ -130,9 +129,7 @@ int LevenshteinDistance(const STRING& source, const STRING& target)
       const int left = matrix[i][j-1];
       const int diag = matrix[i-1][j-1];
 
-#define min(x,y) ((x)>(y)?(y):(x))
-
-      int cell = min( above + 1, min(left + 1, diag + cost));
+      int cell = minimum(above + 1, left + 1, diag + cost);
 
       // Step 6A: Cover transposition, in addition to deletion,
       // insertion and substitution. This step is taken from:
@@ -231,8 +228,6 @@ int RatcliffCompare(const STRING &s1, const STRING& s2, int scale)
   return(2 * scale * metric/ (l1+l2));
 }
 ***/
-
-#include <cmath>
 
 int RatcliffCompare(const STRING &s1, const STRING& s2, int scale) {
 
