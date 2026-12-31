@@ -375,7 +375,7 @@ private:
 
   PFILE GetFilePointer(const GPTYPE gp, const INT Off = 0) const;
   INT GetIndirectBuffer(const GPTYPE Gp, PUCHR Buffer, INT Off=0,
-	INT Len=StringCompLength) const;
+	INT Len=StringCompLength, bool exact_extent=false) const;
   INT    GetIndirectTerm(const GPTYPE Gp, PUCHR Buffer, INT MaxLength = StringCompLength) const;
   STRING GetIndirectTerm(GPTYPE Gp) const;
 

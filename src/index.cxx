@@ -112,6 +112,7 @@ extern bool _is_globalUTF8;
 #include <algorithm>
 #include <vector>
 #include <chrono>
+#include <limits>
 #include <cstdlib>
 #include <cstring>
 #include "lock.hxx"
@@ -1545,7 +1546,25 @@ bool INDEX::WriteFieldData (const RECORD& Record, const GPTYPE GpOffset)
 	    {
               break;
 	    }
-          if (0 == GetIndirectBuffer(gp, (UCHR *)Buffer.Want(flen+1, sizeof(UCHR)), 0, flen)) {
+          // Encoded vectors are structured data, not lexical terms. Term
+          // recovery may collapse whitespace and read beyond the field end.
+          const bool exact_extent = type == FIELDTYPE::db_hnsw_raw;
+          if (exact_extent && (!flen || flen > size_t(std::numeric_limits<INT>::max())))
+            {
+              message_log(LOG_ERROR, "Invalid raw vector field length for '%s'", FieldName.c_str());
+              ++errors;
+              continue;
+            }
+          const INT got = GetIndirectBuffer(gp, (UCHR *)Buffer.Want(flen+1, sizeof(UCHR)),
+                                            0, flen, exact_extent);
+          if (exact_extent && (got <= 0 || size_t(got) != flen))
+            {
+              message_log(LOG_ERROR, "Incomplete raw vector field '%s': read %d of %zu bytes",
+                          FieldName.c_str(), int(got), flen);
+              ++errors;
+              continue;
+            }
+          if (0 == got) {
 	     message_log(LOG_INFO, "IndirectBuffer returned 0 of %d bytes for %s (%s)", flen,
 		FieldName.c_str(), FieldType.c_str() );
 	     continue; 
@@ -4931,7 +4950,7 @@ struct IndirectReadScope {
 // TODO: Know the character set of the record so we can use this when reading into
 // UCS (when we go to UCS instead of char * buffers)
 //
-INT INDEX::GetIndirectBuffer (const GPTYPE gp, PUCHR Dest, INT Off, INT Length) const
+INT INDEX::GetIndirectBuffer (const GPTYPE gp, PUCHR Dest, INT Off, INT Length, bool exact_extent) const
 {
     IndirectReadScope timing(profileIndirectReads);
     if (!Dest) return -1;
@@ -4993,12 +5012,14 @@ INT INDEX::GetIndirectBuffer (const GPTYPE gp, PUCHR Dest, INT Off, INT Length) 
             if (DoctypePtr)
               {
                 if (DebugMode)
-                  message_log (LOG_INFO, "Getting indirect term via %s::GetTerm(%s,%lu,%d)",
-                        DoctypePtr->Name().c_str(), filename.c_str(), (unsigned long)Offset, (int)Length );
+                  message_log (LOG_INFO, "Getting indirect data via %s::%s(%s,%lu,%d)",
+                        DoctypePtr->Name().c_str(), exact_extent ? "ReadFile" : "GetTerm",
+                        filename.c_str(), (unsigned long)Offset, (int)Length );
                 const auto started = timing.enabled
                     ? IndirectReadTiming::Clock::now()
                     : IndirectReadTiming::Clock::time_point{};
-                x = DoctypePtr->GetTerm(filename, (char *)Buffer, Offset, Length);
+                x = exact_extent ? DoctypePtr->ReadFile(filename, (char *)Buffer, Offset, Length)
+                                 : DoctypePtr->GetTerm(filename, (char *)Buffer, Offset, Length);
                 if (timing.enabled) {
                   ++indirectReadTiming.delegated;
                   indirectReadTiming.delegate += std::chrono::duration_cast<IndirectReadTiming::Duration>(
@@ -5036,7 +5057,8 @@ INT INDEX::GetIndirectBuffer (const GPTYPE gp, PUCHR Dest, INT Off, INT Length) 
               }
           }
 //        if (DebugMode)
-          message_log(LOG_DEBUG, "*::GetTerm() returned %d of max. %d characters", x, Length);
+          message_log(LOG_DEBUG, "*::%s() returned %d of max. %d characters",
+                      exact_extent ? "ReadFile" : "GetTerm", x, Length);
         if (x < 0) { Buffer[0] = '\0'; return x; }
         Buffer[x] = '\000';
         return (INT)x;

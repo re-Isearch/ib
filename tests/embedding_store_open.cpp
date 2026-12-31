@@ -3,8 +3,12 @@
 #include "common.hxx"
 #include "idbobj.hxx"
 #include "SentenceStore.hpp"
+#include "sgmlnorm.hxx"
+#include "StringEmbedding.hpp"
 
 #include <cstdlib>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -32,7 +36,36 @@ struct EmptyDatabaseContext : IDBOBJ {
     }
 };
 
+// Exercise the real doctype's bounded read used by vector_raw ingestion.
+static void raw_field_extent() {
+    const std::string field =
+        "[0,0,1,0,0,0,0,0,\n"
+        "        0,0,0,0,0,0,0,0,\n"
+        "        0,0,0,0,0,0,0,0,\n"
+        "        0,0,0,0,0,0,0,0]";
+    const std::string prefix = "<DOC><VEC>";
+    const char* filename = "raw-vector-extent-regression.xml";
+    {
+        std::ofstream out(filename, std::ios::binary);
+        out << prefix << field << "</VEC>\n</DOC>\n";
+        require(bool(out), "write indented raw vector fixture");
+    }
+    SGMLNORM sgml(nullptr, "SGMLNORM");
+    DOCTYPE& doctype = sgml;
+    std::vector<char> buffer(field.size() + 1, '\0');
+    const INT got = doctype.ReadFile(STRING(filename), buffer.data(), prefix.size(), field.size());
+    std::remove(filename);
+    require(got == INT(field.size()), "raw vector read must retain the complete field extent");
+    const std::string value(buffer.data(), size_t(got));
+    require(value.find("</VEC>") == std::string::npos, "raw vector read must not consume closing tags");
+    std::vector<float> expected(32, 0.0f);
+    expected[2] = 1.0f;
+    require(schmate_util::decodeFloat32Vector(value, 32) == expected,
+            "multiline raw vectors must remain valid after bounded SGML normalization");
+}
+
 int main() {
+    raw_field_extent();
     EmptyDatabaseContext db;
     require(!db.Ok(), "test context must represent not-yet-populated IB");
 
