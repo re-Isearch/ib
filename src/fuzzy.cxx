@@ -6,6 +6,16 @@ It is made available and licensed under the Apache 2.0 license: see LICENSE
 #include <cmath>
 #include <vector>
 
+INT FuzzyCompare(const STRING &s1, const STRING& s2) {
+  const int scale = 100; // 0-100 scale
+  const int threshold = 75; // 75%
+  int match = RatcliffCompare(s1, s2, scale);
+  if (match > threshold) {
+     match = 100; // Anything over threshold counts as a good match
+  }
+  return scale - match; // Over threshold returns 0 
+}
+
 static int minimum(int a, int b, int c)
 {
   return (a > b) ? (( b > c ? c : b ) ): (a >c ? c : a);

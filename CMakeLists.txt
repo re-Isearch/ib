@@ -750,6 +750,9 @@ add_library(ibLocal
     ${SRC_DIR}/extras.c
 )
 ib_common_includes(ibLocal)
+# The base utility library calls the C character tables and file hooks.
+# Declare the actual provider instead of relying on executable link order.
+target_link_libraries(ibUtils PUBLIC ibLocal)
 
 # ─────────────────────────────────────────────
 # ibSearch — search engine library
@@ -838,6 +841,8 @@ target_link_libraries(
     PUBLIC
         ibUtils
         ibLocal
+        ibIO
+        ibProcess
         Threads::Threads
         "${GDBM_LIB}"
 )
@@ -953,7 +958,17 @@ endforeach()
 # -----------------------------------------------------------------------------
 # Common executable link set
 # -----------------------------------------------------------------------------
+# The legacy shared-library decomposition intentionally contains back-references
+# from ibUtils to ibSearch. Keep the final IB link set intact on Linux: GNU ld
+# and lld may otherwise discard a library seen before its referencing DSO.
+# Scope this policy to IB final links, not Schmate or the entire build.
+add_library(ibFinalLinkPolicy INTERFACE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_SHARED_LIBS)
+    target_link_options(ibFinalLinkPolicy INTERFACE "LINKER:--no-as-needed")
+endif()
+
 set(COMMON_LINK_LIBS
+    ibFinalLinkPolicy
     ibLocal
     ibUtils
     ibSearch
@@ -1017,7 +1032,7 @@ if(IB_BUILD_SCORING_TESTS)
 
     add_executable(mirror_pathname_test tests/mirror_pathname.cpp)
     ib_common_includes(mirror_pathname_test)
-    target_link_libraries(mirror_pathname_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(mirror_pathname_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME mirror_pathname COMMAND mirror_pathname_test)
 
     add_executable(source_match_test tests/source_match.cpp)
@@ -1028,66 +1043,66 @@ if(IB_BUILD_SCORING_TESTS)
     add_test(NAME source_id COMMAND source_id_test)
     add_executable(hybrid_normalization_test tests/hybrid_normalization.cpp)
     ib_common_includes(hybrid_normalization_test)
-    target_link_libraries(hybrid_normalization_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(hybrid_normalization_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME hybrid_normalization COMMAND hybrid_normalization_test)
     add_executable(typed_search_test tests/typed_search.cpp)
     ib_common_includes(typed_search_test)
-    target_link_libraries(typed_search_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(typed_search_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME typed_search COMMAND typed_search_test)
     add_executable(integer_storage_test tests/integer_storage.cpp)
     ib_common_includes(integer_storage_test)
-    target_link_libraries(integer_storage_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(integer_storage_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME integer_storage COMMAND integer_storage_test)
     add_executable(record_offsets_test tests/record_offsets.cpp)
     ib_common_includes(record_offsets_test)
-    target_link_libraries(record_offsets_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(record_offsets_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME record_offsets COMMAND record_offsets_test)
     add_executable(field_type_promotion_test tests/field_type_promotion.cpp)
     ib_common_includes(field_type_promotion_test)
-    target_link_libraries(field_type_promotion_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(field_type_promotion_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME field_type_promotion COMMAND field_type_promotion_test)
     add_executable(utf8_sis_test tests/utf8_sis.cpp)
     ib_common_includes(utf8_sis_test)
-    target_link_libraries(utf8_sis_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(utf8_sis_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME utf8_sis COMMAND utf8_sis_test)
     add_executable(peer_span_test tests/peer_span.cpp)
     ib_common_includes(peer_span_test)
-    target_link_libraries(peer_span_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(peer_span_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME peer_span COMMAND peer_span_test)
     add_executable(proximity_test tests/proximity.cpp)
     ib_common_includes(proximity_test)
-    target_link_libraries(proximity_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(proximity_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME proximity COMMAND proximity_test)
     add_executable(peer_resolver_test tests/peer_resolver.cpp)
     ib_common_includes(peer_resolver_test)
-    target_link_libraries(peer_resolver_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(peer_resolver_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME peer_resolver COMMAND peer_resolver_test)
     add_executable(peer_policy_test tests/peer_policy.cpp)
     ib_common_includes(peer_policy_test)
-    target_link_libraries(peer_policy_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(peer_policy_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME peer_policy COMMAND peer_policy_test)
     add_executable(zip_merge_test tests/zip_merge.cpp)
     ib_common_includes(zip_merge_test)
-    target_link_libraries(zip_merge_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(zip_merge_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME zip_merge COMMAND zip_merge_test)
     add_executable(typed_scan_test tests/typed_scan.cpp)
     ib_common_includes(typed_scan_test)
-    target_link_libraries(typed_scan_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(typed_scan_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME typed_scan COMMAND typed_scan_test)
     add_executable(fixed_numerical_test tests/fixed_numerical.cpp)
     ib_common_includes(fixed_numerical_test)
-    target_link_libraries(fixed_numerical_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(fixed_numerical_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME fixed_numerical COMMAND fixed_numerical_test)
     add_executable(float64_test tests/float64.cpp)
     ib_common_includes(float64_test)
-    target_link_libraries(float64_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+    target_link_libraries(float64_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
     add_test(NAME float64 COMMAND float64_test)
 
     if(BUILD_VECTOR_INDEX)
         add_executable(ib_sentence_store_bridge_test tests/embedding_store_open.cpp)
         ib_common_includes(ib_sentence_store_bridge_test)
         # ibSearch's cross-library references must resolve on Darwin too.
-        target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+        target_link_libraries(ib_sentence_store_bridge_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
         add_test(NAME ib_sentence_store_bridge COMMAND ib_sentence_store_bridge_test)
 
         # Fixture is serialized using Schmate's actual UnifiedIndexMeta::save.
@@ -1095,7 +1110,7 @@ if(IB_BUILD_SCORING_TESTS)
         add_executable(ihix_header_test tests/ihix_header.cpp)
         ib_common_includes(ihix_header_test)
         # ibSearch's cross-library references must resolve on Darwin too.
-        target_link_libraries(ihix_header_test PRIVATE ibSearch ibDoc ibProcess ibIO)
+        target_link_libraries(ihix_header_test PRIVATE ibFinalLinkPolicy ibSearch ibDoc ibProcess ibIO)
         add_test(NAME ihix_header COMMAND ihix_header_test)
     endif()
 endif()
