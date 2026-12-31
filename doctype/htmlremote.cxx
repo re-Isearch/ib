@@ -16,6 +16,7 @@ Author:         Nassib Nassar <nassar@etymon.com>
 #include "isearch.hxx"
 #include "htmlremote.hxx"
 #include "doc_conf.hxx"
+#include "mirror_path.hxx"
 
 HTMLREMOTE::HTMLREMOTE(PIDBOBJ DbParent, const STRING& Name):HTMLHEAD(DbParent, Name)
 {
@@ -41,15 +42,14 @@ void HTMLREMOTE::ParseRecords(const RECORD& FileRecord)
   // define it here...
   if (DocumentRoot.IsEmpty())
     {
-      STRING fn = FileRecord.GetPath();
-      STRINGINDEX pos = fn.Search("/http/");
-      if (pos)
-	{
-	  fn.EraseAfter(pos); // fn.EraseBefore(pos);
-
-	  Db->ProfileWriteString(Doctype, "BASE", fn);
-	  DocumentRoot = fn;
-	}
+      const STRING path(FileRecord.GetPath());
+      const auto root = ib_mirror::root_from_path(
+        std::string_view(path.c_str(), path.GetLength()));
+      if (!root.empty())
+        {
+          DocumentRoot = STRING(root.data(), root.size());
+          Db->ProfileWriteString(Doctype, "BASE", DocumentRoot);
+        }
     }
   DOCTYPE::ParseRecords(FileRecord);
 }
